@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>本スキャン</title>
+<script src="../../libs/jszip.min.js"></script>
+<style>
+  :root {
+    --bg: #0e0f14; --surface: #16171e; --surface2: #1e2029; --border: #2a2c38;
+    --text: #e2e4ed; --dim: #8a8ea3; --accent: #6c8aff; --ok: #7ee2a8; --ng: #ff8a8a; --radius: 10px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7; font-size: 15px;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 16px 14px 80px; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .lead { color: var(--dim); font-size: 13px; margin-bottom: 14px; }
+  section { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; margin-bottom: 14px; }
+  h2 { font-size: 15px; margin-bottom: 8px; }
+  h2 .n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; margin-right: 6px; }
+  p, li { font-size: 14px; }
+  ul, ol { padding-left: 1.3em; }
+  li { margin: 2px 0; }
+  .dim { color: var(--dim); font-size: 13px; }
+  .btn {
+    display: inline-block; background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 16px; font-size: 14px; cursor: pointer; font-family: inherit; margin: 4px 6px 4px 0;
+  }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  input[type=file] { display: none; }
+  label.row { display: flex; align-items: center; gap: 10px; margin: 8px 0; font-size: 14px; flex-wrap: wrap; }
+  label.row > span:first-child { min-width: 9em; color: var(--dim); }
+  select, input[type=text], input[type=number] {
+    background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px;
+    padding: 6px 8px; font-size: 14px; font-family: inherit;
+  }
+  input[type=text] { flex: 1; min-width: 10em; }
+  input[type=range] { flex: 1; min-width: 8em; }
+  #status { font-size: 14px; color: var(--accent); min-height: 1.6em; margin-top: 6px; white-space: pre-line; }
+  #status.err { color: var(--ng); }
+  .bar { height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; margin-top: 6px; display: none; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  #grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-top: 10px; }
+  .pg { position: relative; background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .pg img { width: 100%; display: block; aspect-ratio: 3/4; object-fit: contain; background: #000; cursor: zoom-in; }
+  .pg .no { position: absolute; left: 4px; bottom: 4px; background: rgba(0,0,0,.7); font-size: 11px; padding: 0 5px; border-radius: 4px; }
+  .pg .del { position: absolute; right: 3px; top: 3px; width: 26px; height: 26px; border-radius: 50%; border: none; background: rgba(0,0,0,.75); color: #fff; font-size: 15px; cursor: pointer; }
+  #files a { display: block; color: var(--accent); font-size: 14px; margin: 3px 0; }
+  pre { background: #0a0b0f; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 11.5px; line-height: 1.5; overflow: auto; max-height: 260px; white-space: pre; }
+  details summary { cursor: pointer; font-size: 14px; color: var(--accent); }
+  #zoom { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; place-items: center; z-index: 9; }
+  #zoom img { max-width: 100%; max-height: 100%; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>📖 本スキャン</h1>
+  <p class="lead">本はページをめくるだけで済む。動画からページを自動で抜いてPDFにし、ドライブで文字にできる形で出す。動画はスマホの外に出ない。</p>
+
+  <section>
+    <h2><span class="n">1</span>撮る</h2>
+    <ol>
+      <li>スマホを本の真上に固定する。スマホアームでも、積んだ本の上に置くだけでもいい。<b>手で持つと失敗する</b></li>
+      <li>見開きが画面いっぱいに入る高さにして、明るい所で撮る</li>
+      <li>動画を回して、ページをめくる。<b>めくったら1秒止める</b>。シャッターは押さない</li>
+    </ol>
+    <p class="dim">ページの反り返りは、指で端を押さえれば十分。指が少し写るくらいなら文字の読み取りに響かない。1冊を何本かの動画に分けてもいい（あとで足せる）。</p>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span>読み込む</h2>
+    <button class="btn primary" id="pickVideo">🎥 動画を選ぶ</button>
+    <button class="btn" id="pickImages">🖼 写真を選ぶ</button>
+    <input type="file" id="videoIn" accept="video/*" multiple>
+    <input type="file" id="imageIn" accept="image/*" multiple>
+    <p class="dim">2本目の動画を選ぶと、今あるページの後ろに足していく。最初からにしたいときは「全部消す」。</p>
+
+    <label class="row"><span>本の名前</span><input type="text" id="title" placeholder="例：物理のかぎしっぽ" value=""></label>
+    <label class="row"><span>向き</span>
+      <select id="rot">
+        <option value="0">そのまま</option>
+        <option value="90">右に90°回す</option>
+        <option value="180">180°回す</option>
+        <option value="270">左に90°回す</option>
+      </select>
+    </label>
+    <label class="row"><span>見開き</span>
+      <select id="split">
+        <option value="rtl">2ページに分ける（縦書き：右ページが先）</option>
+        <option value="ltr">2ページに分ける（横書き：左ページが先）</option>
+        <option value="none">分けない</option>
+      </select>
+    </label>
+    <label class="row"><span>白黒くっきり</span><input type="checkbox" id="mono" checked> <span class="dim">紙を白くして軽くする。文字が読みやすくなる</span></label>
+    <label class="row"><span>ページの見つけ方</span>
+      <span class="dim">少なめ</span><input type="range" id="sens" min="0.5" max="2" step="0.1" value="1"><span class="dim">多め</span>
+    </label>
+    <p class="dim">取りこぼしがあるなら「多め」、同じページが2枚出るなら「少なめ」に寄せて「取り出し直す」。</p>
+
+    <button class="btn" id="redo" disabled>🔁 この設定で取り出し直す</button>
+    <button class="btn" id="clear" disabled>🗑 全部消す</button>
+    <div class="bar" id="bar"><div></div></div>
+    <div id="status"></div>
+    <div id="grid"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">3</span>保存する</h2>
+    <label class="row"><span>1ファイルのページ数</span><input type="number" id="chunk" value="10" min="1" max="200" style="width:5em"> <span class="dim">ドライブの文字起こしは先頭10ページまでしか読まない。10のままにしておく</span></label>
+    <button class="btn primary" id="share" disabled>☁️ ドライブに送る</button>
+    <button class="btn" id="zip" disabled>📦 ZIPで保存</button>
+    <button class="btn" id="whole" disabled>📕 1冊まとめたPDF</button>
+    <p class="dim">「ドライブに送る」はスマホの共有画面が開く。ドライブを選んで、マイドライブの「ほんスキャン」フォルダに入れる。PCならZIPを展開して、中身を「ほんスキャン」フォルダにドラッグする。「1冊まとめたPDF」は読む用で、文字起こしには使わない。</p>
+    <div id="files"></div>
+  </section>
+
+  <section>
+    <h2><span class="n">4</span>ドライブで文字にする</h2>
+    <p>ファイル1つずつ「Googleドキュメントで開く」をやると、1冊で30回になる。下のスクリプトなら1回で済む。</p>
+    <details>
+      <summary>最初の1回だけやる準備（5分）</summary>
+      <ol style="margin-top:6px">
+        <li>PCで <b>script.google.com</b> を開いて「新しいプロジェクト」</li>
+        <li>最初から入っている文を消して、下のスクリプトを貼る</li>
+        <li>左の「サービス」の＋から <b>Drive API</b> を追加する</li>
+        <li>💾 で保存する</li>
+      </ol>
+    </details>
+    <p style="margin-top:8px">そのあと毎回やるのは、PDFを「ほんスキャン」に入れて、スクリプトの ▶ 実行 を押すことだけ。初回は許可を求められるので「許可」を押す。終わると「ほんスキャン」の中に <b>本の名前_文字起こし</b>（ドキュメントと.txt）ができる。途中で止まったら、もう一度 ▶ を押せば続きからやる。</p>
+    <button class="btn" id="copyGas">📋 スクリプトをコピー</button>
+    <pre id="gas"></pre>
+  </section>
+</div>
+<div id="zoom"><img alt=""></div>
+
+<script id="gasSrc" type="text/plain">// 本スキャン → 文字起こし（Google Apps Script）
+// 準備：左の「サービス」＋ から Drive API を追加しておく
+const FOLDER = 'ほんスキャン';      // マイドライブ直下のフォルダ名
+const LIMIT_MS = 5 * 60 * 1000;     // 1回の実行は6分まで。手前で区切る
+
+function mojiokoshi() {
+  const t0 = Date.now();
+  const root = folderIn_(DriveApp.getRootFolder(), FOLDER, false);
+  if (!root) throw new Error('マイドライブに「' + FOLDER + '」フォルダがない');
+  const work = folderIn_(root, '作業中', true);
+  const done = folderIn_(root, '元のPDF', true);
+
+  // 1. PDFを1つずつ文字にする（10ページずつのPDFを想定）
+  const pdfs = [];
+  const it = root.getFilesByType(MimeType.PDF);
+  while (it.hasNext()) pdfs.push(it.next());
+  pdfs.sort((a, b) => a.getName().localeCompare(b.getName()));
+  for (let i = 0; i < pdfs.length; i++) {
+    if (Date.now() - t0 > LIMIT_MS) {
+      Logger.log('時間切れ。もう一度 ▶実行 を押すと続きから。残り ' + (pdfs.length - i) + ' ファイル');
+      return;
+    }
+    const f = pdfs[i];
+    const base = f.getName().replace(/\.pdf$/i, '');
+    Drive.Files.copy({ name: base, mimeType: MimeType.GOOGLE_DOCS, parents: [work.getId()] },
+                     f.getId(), { ocrLanguage: 'ja' });
+    f.moveTo(done);
+    Logger.log('読んだ：' + base);
+  }
+
+  // 2. 本ごとに1つにまとめる
+  const books = {};
+  const it2 = work.getFilesByType(MimeType.GOOGLE_DOCS);
+  while (it2.hasNext()) {
+    const d = it2.next();
+    const m = d.getName().match(/^(.*)_p\d+-\d+$/);
+    const title = m ? m[1] : d.getName();
+    (books[title] = books[title] || []).push(d);
+  }
+  for (const title in books) {
+    const list = books[title].sort((a, b) => a.getName().localeCompare(b.getName()));
+    const out = DocumentApp.create(title + '_文字起こし');
+    const body = out.getBody();
+    let txt = '';
+    for (const d of list) {
+      const text = DocumentApp.openById(d.getId()).getBody().getText().trim();
+      const label = d.getName().replace(/^.*_(p\d+-\d+)$/, '$1');
+      body.appendParagraph('―― ' + label + ' ――');
+      body.appendParagraph(text);
+      txt += '―― ' + label + ' ――\n' + text + '\n\n';
+    }
+    out.saveAndClose();
+    DriveApp.getFileById(out.getId()).moveTo(root);
+    root.createFile(title + '_文字起こし.txt', txt, MimeType.PLAIN_TEXT);
+    list.forEach(d => d.setTrashed(true));
+    Logger.log('できた：' + title + '_文字起こし');
+  }
+}
+
+function folderIn_(parent, name, make) {
+  const it = parent.getFoldersByName(name);
+  if (it.hasNext()) return it.next();
+  return make ? parent.createFolder(name) : null;
+}
+</script>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const STEP = 0.25;          // 動画を何秒おきに見るか
+const MAX_EDGE = 2000;      // 1ページの長辺の上限(px)
+const DRIVE_LIMIT = 1.9e6;  // ドライブの文字起こしは2MBまで
+
+// 取り込み元。動画は {kind:'video', file, times:[...], samples}、写真は {kind:'image', file}
+let sources = [];
+let pages = [];             // {blob, url, w, h}
+let busy = false;
+
+$('gas').textContent = $('gasSrc').textContent;
+
+function say(msg, err) { $('status').textContent = msg; $('status').classList.toggle('err', !!err); }
+function progress(r) {
+  $('bar').style.display = r == null ? 'none' : 'block';
+  $('bar').firstElementChild.style.width = ((r || 0) * 100).toFixed(1) + '%';
+}
+function setBusy(b) {
+  busy = b;
+  ['pickVideo', 'pickImages'].forEach(id => $(id).disabled = b);
+  $('redo').disabled = b || !sources.length;
+  $('clear').disabled = b || !sources.length;
+  ['share', 'zip', 'whole'].forEach(id => $(id).disabled = b || !pages.length);
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ---------- 動画を読む ----------
+function loadVideo(file) {
+  return new Promise((res, rej) => {
+    const v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.onloadeddata = () => res(v);
+    v.onerror = () => rej(new Error('この動画は読めない形式だった'));
+    v.src = URL.createObjectURL(file);
+    v.load();
+  });
+}
+function seek(v, t) {
+  return new Promise((res) => {
+    const done = () => { v.removeEventListener('seeked', done); res(); };
+    v.addEventListener('seeked', done);
+    v.currentTime = Math.min(t, Math.max(0, v.duration - 0.05));
+  });
+}
+
+// 小さく縮めた白黒画像で「動いているか」と「ピントの合い具合」を測る
+async function scanVideo(src, onProg) {
+  const v = await loadVideo(src.file);
+  const W = 320, H = Math.max(1, Math.round(W * v.videoHeight / v.videoWidth));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const sw = W >> 2, sh = H >> 2;
+  let prev = null;
+  const diffs = [], sharp = [], times = [];
+  const n = Math.floor(v.duration / STEP) + 1;
+  for (let i = 0; i < n; i++) {
+    const t = i * STEP;
+    await seek(v, t);
+    ctx.drawImage(v, 0, 0, W, H);
+    const d = ctx.getImageData(0, 0, W, H).data;
+    const g = new Float32Array(W * H);
+    for (let p = 0, q = 0; q < g.length; p += 4, q++) g[q] = d[p] * 0.3 + d[p + 1] * 0.59 + d[p + 2] * 0.11;
+    // ピント：ラプラシアンの分散
+    let s = 0, s2 = 0, m = 0;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const k = y * W + x;
+      const l = 4 * g[k] - g[k - 1] - g[k + 1] - g[k - W] - g[k + W];
+      s += l; s2 += l * l; m++;
+    }
+    sharp.push(s2 / m - (s / m) ** 2);
+    // 動き：さらに1/4に縮めて前のコマと比べる
+    const small = new Float32Array(sw * sh);
+    for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+      let a = 0;
+      for (let dy = 0; dy < 4; dy++) for (let dx = 0; dx < 4; dx++) a += g[(y * 4 + dy) * W + x * 4 + dx];
+      small[y * sw + x] = a / 16;
+    }
+    if (prev) {
+      let a = 0;
+      for (let k = 0; k < small.length; k++) a += Math.abs(small[k] - prev[k]);
+      diffs.push(a / small.length);
+    } else diffs.push(Infinity);
+    prev = small;
+    times.push(t);
+    if (i % 4 === 0) onProg(i / n);
+  }
+  URL.revokeObjectURL(v.src);
+  src.samples = { diffs, sharp, times };
+}
+
+// 止まっている区間を探して、区間ごとに一番くっきりしたコマを選ぶ
+function pickTimes(samples, sens) {
+  const { diffs, sharp, times } = samples;
+  const finite = diffs.filter(Number.isFinite).sort((a, b) => a - b);
+  if (!finite.length) return [0];
+  const noise = finite[Math.floor(finite.length * 0.3)];
+  const T = Math.max(1.2, noise * 2.5) * sens;
+  const still = diffs.map(d => d < T);
+  const runs = [];
+  let i = 0;
+  while (i < still.length) {
+    if (!still[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < still.length && still[j + 1]) j++;
+    // 走り出しの1コマは前のコマとの比較なので含めてよい（そのコマ自体が止まっている）
+    runs.push([Math.max(0, i - 1), j]);
+    i = j + 1;
+  }
+  // 短い揺れでちぎれた区間はつなぐ
+  const merged = [];
+  for (const r of runs) {
+    const last = merged[merged.length - 1];
+    if (last && r[0] - last[1] <= 2) {
+      let peak = 0;
+      for (let k = last[1] + 1; k <= r[0]; k++) peak = Math.max(peak, diffs[k]);
+      if (peak < T * 3) { last[1] = r[1]; continue; }
+    }
+    merged.push(r.slice());
+  }
+  const minLen = Math.max(2, Math.round(0.5 / STEP) + 1);
+  const out = [];
+  for (const [a, b] of merged) {
+    if (b - a + 1 < minLen) continue;
+    let best = a;
+    for (let k = a; k <= b; k++) if (sharp[k] > sharp[best]) best = k;
+    out.push(times[best]);
+  }
+  return out;
+}
+
+// ---------- 1コマをページにする ----------
+function settings() {
+  return { rot: +$('rot').value, split: $('split').value, mono: $('mono').checked, chunk: Math.max(1, +$('chunk').value || 10) };
+}
+function rotated(srcEl, sw, sh, rot) {
+  const c = document.createElement('canvas');
+  const swap = rot === 90 || rot === 270;
+  c.width = swap ? sh : sw; c.height = swap ? sw : sh;
+  const ctx = c.getContext('2d');
+  ctx.translate(c.width / 2, c.height / 2);
+  ctx.rotate(rot * Math.PI / 180);
+  ctx.drawImage(srcEl, -sw / 2, -sh / 2, sw, sh);
+  return c;
+}
+function crop(c, x, w) {
+  const o = document.createElement('canvas'); o.width = w; o.height = c.height;
+  o.getContext('2d').drawImage(c, x, 0, w, c.height, 0, 0, w, c.height);
+  return o;
+}
+function fit(c, maxEdge) {
+  const s = Math.min(1, maxEdge / Math.max(c.width, c.height));
+  if (s >= 1) return c;
+  const o = document.createElement('canvas');
+  o.width = Math.round(c.width * s); o.height = Math.round(c.height * s);
+  const ctx = o.getContext('2d'); ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(c, 0, 0, o.width, o.height);
+  return o;
+}
+// 白黒にして、紙を白・文字を黒に引き伸ばす
+function monoize(c) {
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  const img = ctx.getImageData(0, 0, c.width, c.height), d = img.data;
+  const hist = new Uint32Array(256), n = d.length / 4;
+  for (let p = 0; p < d.length; p += 4) {
+    const g = (d[p] * 77 + d[p + 1] * 151 + d[p + 2] * 28) >> 8;
+    d[p] = g; hist[g]++;
+  }
+  const at = r => { let acc = 0; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * r) return v; } return 255; };
+  const lo = at(0.01), hi = Math.max(lo + 20, at(0.6));
+  const lut = new Uint8ClampedArray(256);
+  for (let v = 0; v < 256; v++) lut[v] = 255 * Math.pow(Math.min(1, Math.max(0, (v - lo) / (hi - lo))), 1.3);
+  for (let p = 0; p < d.length; p += 4) { const g = lut[d[p]]; d[p] = d[p + 1] = d[p + 2] = g; }
+  ctx.putImageData(img, 0, 0);
+}
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
+// 10ページで2MBに収まるように、1ページの重さを抑える
+async function encode(c, target) {
+  let cur = c;
+  for (let round = 0; round < 4; round++) {
+    for (let q = 0.85; q >= 0.4; q -= 0.09) {
+      const b = await toBlob(cur, q);
+      if (b.size <= target) return { blob: b, w: cur.width, h: cur.height };
+    }
+    cur = fit(cur, Math.max(cur.width, cur.height) * 0.8);
+  }
+  const b = await toBlob(cur, 0.4);
+  return { blob: b, w: cur.width, h: cur.height };
+}
+async function framesToPages(srcEl, sw, sh, st) {
+  const r = rotated(srcEl, sw, sh, st.rot);
+  let parts = [r];
+  if (st.split !== 'none') {
+    const half = Math.floor(r.width / 2);
+    const L = crop(r, 0, half), R = crop(r, half, r.width - half);
+    parts = st.split === 'rtl' ? [R, L] : [L, R];
+  }
+  const target = Math.min(DRIVE_LIMIT / st.chunk, 1.5e6);
+  const out = [];
+  for (let p of parts) {
+    p = fit(p, MAX_EDGE);
+    if (st.mono) monoize(p);
+    out.push(await encode(p, target));
+  }
+  return out;
+}
+
+// ---------- 取り出し ----------
+async function extractAll() {
+  const st = settings();
+  pages.forEach(p => URL.revokeObjectURL(p.url));
+  pages = [];
+  renderGrid();
+  const total = sources.length;
+  for (let si = 0; si < total; si++) {
+    const src = sources[si];
+    if (src.kind === 'image') {
+      say(`写真を処理中… ${si + 1} / ${total}`);
+      const bmp = await createImageBitmap(src.file, { imageOrientation: 'from-image' }).catch(() => null);
+      if (!bmp) { say(`${src.file.name} は読めなかったので飛ばした`, true); await sleep(800); continue; }
+      for (const pg of await framesToPages(bmp, bmp.width, bmp.height, st)) addPage(pg);
+      bmp.close && bmp.close();
+      progress((si + 1) / total);
+      continue;
+    }
+    if (!src.samples) {
+      say(`動画${total > 1 ? ' ' + (si + 1) + '本目' : ''}を見ている… ページが止まっている所を探す`);
+      await scanVideo(src, r => progress((si + r * 0.6) / total));
+    }
+    // 「多め」ほど止まりの判定を厳しくして、区切りを増やす
+    const times = pickTimes(src.samples, 1 / +$('sens').value);
+    const v = await loadVideo(src.file);
+    for (let k = 0; k < times.length; k++) {
+      say(`ページを取り出し中… ${k + 1} / ${times.length}`);
+      await seek(v, times[k]);
+      for (const pg of await framesToPages(v, v.videoWidth, v.videoHeight, st)) addPage(pg);
+      progress((si + 0.6 + 0.4 * (k + 1) / times.length) / total);
+    }
+    URL.revokeObjectURL(v.src);
+  }
+  progress(null);
+  say(pages.length
+    ? `${pages.length} ページできた。ブレたもの・同じページ・表紙の前の余計なコマは × で消す`
+    : 'ページが見つからなかった。スマホが固定されていないか、めくったあと止める時間が短いかもしれない', !pages.length);
+}
+function addPage(pg) {
+  pg.url = URL.createObjectURL(pg.blob);
+  pages.push(pg);
+  appendThumb(pg, pages.length - 1);
+}
+function appendThumb(pg, i) {
+  const d = document.createElement('div'); d.className = 'pg';
+  d.innerHTML = `<img loading="lazy" alt=""><span class="no">${i + 1}</span><button class="del" title="消す">×</button>`;
+  d.querySelector('img').src = pg.url;
+  d.querySelector('img').onclick = () => { $('zoom').querySelector('img').src = pg.url; $('zoom').style.display = 'grid'; };
+  d.querySelector('.del').onclick = () => {
+    if (busy) return;
+    URL.revokeObjectURL(pg.url);
+    pages.splice(pages.indexOf(pg), 1);
+    renderGrid(); setBusy(false); clearFiles();
+    say(`${pages.length} ページ`);
+  };
+  $('grid').appendChild(d);
+}
+function renderGrid() { $('grid').innerHTML = ''; pages.forEach(appendThumb); }
+$('zoom').onclick = () => $('zoom').style.display = 'none';
+
+async function run() {
+  setBusy(true); clearFiles();
+  try { await extractAll(); }
+  catch (e) { progress(null); say('止まった：' + e.message + '\niPhoneで撮った動画がPCで読めないときは、iPhoneのSafariで開くか、カメラの設定を「互換性優先」にする', true); }
+  setBusy(false);
+}
+
+$('pickVideo').onclick = () => $('videoIn').click();
+$('pickImages').onclick = () => $('imageIn').click();
+$('videoIn').onchange = e => {
+  const fs = [...e.target.files]; e.target.value = '';
+  if (!fs.length) return;
+  sources.push(...fs.map(file => ({ kind: 'video', file })));
+  run();
+};
+$('imageIn').onchange = e => {
+  const fs = [...e.target.files].sort((a, b) => a.lastModified - b.lastModified || a.name.localeCompare(b.name, 'ja', { numeric: true }));
+  e.target.value = '';
+  if (!fs.length) return;
+  sources.push(...fs.map(file => ({ kind: 'image', file })));
+  run();
+};
+$('redo').onclick = run;
+$('clear').onclick = () => {
+  pages.forEach(p => URL.revokeObjectURL(p.url));
+  pages = []; sources = []; renderGrid(); clearFiles(); say(''); setBusy(false);
+};
+
+// ---------- PDFを作る（JPEGをそのまま貼るだけの最小のPDF） ----------
+async function makePdf(list) {
+  const enc = new TextEncoder();
+  const parts = []; let len = 0; const offs = [];
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const n = list.length, size = 3 + n * 3;
+  push('%PDF-1.4\n%âãÏÓ\n');
+  const obj = (num, body, stream) => {
+    offs[num] = len;
+    push(`${num} 0 obj\n${body}\n`);
+    if (stream) { push('stream\n'); push(stream); push('\nendstream\n'); }
+    push('endobj\n');
+  };
+  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2, `<< /Type /Pages /Count ${n} /Kids [${list.map((_, i) => `${3 + i * 3} 0 R`).join(' ')}] >>`);
+  for (let i = 0; i < n; i++) {
+    const p = list[i], b = 3 + i * 3;
+    const W = 595, H = +(595 * p.h / p.w).toFixed(2);
+    const jpg = new Uint8Array(await p.blob.arrayBuffer());
+    const cs = enc.encode(`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`);
+    obj(b, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${b + 1} 0 R >> >> /Contents ${b + 2} 0 R >>`);
+    obj(b + 1, `<< /Type /XObject /Subtype /Image /Width ${p.w} /Height ${p.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpg.length} >>`, jpg);
+    obj(b + 2, `<< /Length ${cs.length} >>`, cs);
+  }
+  const xref = len;
+  let x = `xref\n0 ${size}\n0000000000 65535 f \n`;
+  for (let k = 1; k < size; k++) x += String(offs[k]).padStart(10, '0') + ' 00000 n \n';
+  push(x);
+  push(`trailer\n<< /Size ${size} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+function bookTitle() {
+  return ($('title').value.trim() || '本').replace(/[\\/:*?"<>|_]/g, '-').slice(0, 60);
+}
+async function chunkFiles() {
+  const st = settings(), t = bookTitle(), out = [];
+  const w = Math.max(3, String(pages.length).length);
+  for (let i = 0; i < pages.length; i += st.chunk) {
+    const slice = pages.slice(i, i + st.chunk);
+    const a = String(i + 1).padStart(w, '0'), b = String(i + slice.length).padStart(w, '0');
+    const blob = await makePdf(slice);
+    out.push(new File([blob], `${t}_p${a}-${b}.pdf`, { type: 'application/pdf' }));
+  }
+  return out;
+}
+let fileUrls = [];
+function clearFiles() { fileUrls.forEach(URL.revokeObjectURL); fileUrls = []; $('files').innerHTML = ''; }
+function listFiles(files) {
+  clearFiles();
+  const big = files.filter(f => f.size > 2e6).length;
+  for (const f of files) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(f); fileUrls.push(a.href);
+    a.download = f.name; a.textContent = `⬇ ${f.name}（${(f.size / 1e6).toFixed(2)}MB）`;
+    $('files').appendChild(a);
+  }
+  if (big) say(`2MBを超えたファイルが ${big} 個ある。ドライブで文字にならないので、1ファイルのページ数を減らして作り直す`, true);
+}
+function download(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+
+$('share').onclick = async () => {
+  setBusy(true);
+  try {
+    const files = await chunkFiles();
+    listFiles(files);
+    if (navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({ files, title: bookTitle() });
+      say('共有画面でドライブを選んで、「ほんスキャン」フォルダに入れる');
+    } else {
+      say('このブラウザは共有画面が出せない。ZIPで保存するか、下のリンクから1つずつ保存する');
+    }
+  } catch (e) {
+    if (e.name !== 'AbortError') say('送れなかった：' + e.message, true);
+  }
+  setBusy(false);
+};
+$('zip').onclick = async () => {
+  setBusy(true);
+  try {
+    say('ZIPを作っている…');
+    const files = await chunkFiles();
+    listFiles(files);
+    const zip = new JSZip();
+    const dir = zip.folder(bookTitle());
+    files.forEach(f => dir.file(f.name, f));
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+    download(new File([blob], bookTitle() + '.zip', { type: 'application/zip' }));
+    say('保存した。展開して、中のPDFを「ほんスキャン」フォルダに入れる');
+  } catch (e) { say('ZIPにできなかった：' + e.message, true); }
+  setBusy(false);
+};
+$('whole').onclick = async () => {
+  setBusy(true);
+  try {
+    const blob = await makePdf(pages);
+    download(new File([blob], bookTitle() + '.pdf', { type: 'application/pdf' }));
+    say('1冊まとめたPDFを保存した（読む用）');
+  } catch (e) { say('作れなかった：' + e.message, true); }
+  setBusy(false);
+};
+$('copyGas').onclick = async () => {
+  try { await navigator.clipboard.writeText($('gasSrc').textContent); $('copyGas').textContent = '✅ コピーした'; }
+  catch { const r = document.createRange(); r.selectNodeContents($('gas')); getSelection().removeAllRanges(); getSelection().addRange(r); $('copyGas').textContent = '選択したのでコピーして'; }
+  setTimeout(() => $('copyGas').textContent = '📋 スクリプトをコピー', 2500);
+};
+// テスト用
+window.__hon = { get pages() { return pages; }, chunkFiles, makePdf, pickTimes, get sources() { return sources; } };
+</script>
+</body>
+</html>
