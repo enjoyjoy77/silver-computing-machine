@@ -72,6 +72,14 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 #flow .fig img{max-width:96%;max-height:96%;display:block}
 body.th-black #flow .fig img{filter:brightness(.85)}
 ::highlight(hit){background:#ffe066;color:#000}
+::highlight(speak){background:rgba(255,190,60,.38)}
+/* 読み上げの操作(下に出る小さな帯) */
+#player{position:absolute;left:8px;right:8px;bottom:calc(26px + env(safe-area-inset-bottom));z-index:6;display:flex;align-items:center;gap:6px;background:rgba(28,28,28,.9);color:#fff;border-radius:14px;padding:7px 8px;touch-action:manipulation;font-size:13px}
+#player button{min-width:38px;height:38px;border-radius:10px;color:#fff;font-size:17px}
+#player button:active{background:rgba(255,255,255,.15)}
+#player select{flex:1;min-width:0;height:36px;border-radius:8px;border:0;background:#3a3a3a;color:#fff;font-size:13px;padding:0 6px}
+#pRate{min-width:38px;text-align:center}
+body.menu #player{bottom:calc(118px + env(safe-area-inset-bottom))}
 
 #ribbon{position:absolute;top:0;right:22px;width:16px;height:30px;background:var(--accent);
   clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
@@ -148,7 +156,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 </div>
 
 <div id="shelf" class="hide">
-  <header><h1>よむ本棚</h1><span id="rev">rev3</span></header>
+  <header><h1>よむ本棚</h1><span id="rev">rev4</span></header>
   <div id="shelfSort"><button data-s="recent" class="on">最近読んだ順</button><button data-s="title">題名順</button></div>
   <div id="grid"></div>
   <div id="shelfFoot"><button id="forget">この端末の合言葉を消す</button></div>
@@ -163,6 +171,7 @@ body.th-black #zoom img{filter:brightness(.85)}
     <div class="ttl" id="rTitle"></div>
     <button id="bToc" title="目次">目次</button>
     <button id="bFind" title="検索">🔍</button>
+    <button id="bVoice" title="読み上げ">🔊</button>
     <button id="bAa" title="表示の設定">Aa</button>
     <button id="bMark" title="しおり">🔖</button>
   </div>
@@ -170,6 +179,12 @@ body.th-black #zoom img{filter:brightness(.85)}
     <div id="chap"></div>
     <input id="slider" type="range" min="0" max="0" value="0" step="1">
     <div class="row"><span id="pgInfo"></span><button id="backChip" class="hide"></button><span id="pctInfo"></span></div>
+  </div>
+  <div id="player" class="hide">
+    <button id="pPlay" title="止める・続ける">⏸</button>
+    <select id="pVoice" title="声"></select>
+    <button id="pSlow" title="ゆっくり">－</button><span id="pRate">×1.0</span><button id="pFast" title="はやく">＋</button>
+    <button id="pClose" title="読み上げを終わる">✕</button>
   </div>
   <div id="shade" class="hide"></div>
 
@@ -208,7 +223,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 
 <script>
 "use strict";
-const REV = "rev3";
+const REV = "rev4";
 const LS_PW = "boardgames_pw";          // ボードゲームと同じ合言葉を使う(同じサイトなので2回目から自動)
 const LS_STATE = "hondana_state";
 const FS = [14, 16, 18, 20, 22, 25, 28, 32];
@@ -225,7 +240,7 @@ let starts = [], widths = [], PW = 0, pages = 1, page = 0, heads = [];
 let backPage = null;
 
 function loadState(){
-  try{ const s = JSON.parse(localStorage.getItem(LS_STATE) || "{}"); s.books = s.books || {}; s.set = Object.assign({fs:2, lh:1, mg:1, th:"white", font:"mincho"}, s.set || {}); s.sort = s.sort || "recent"; return s; }
+  try{ const s = JSON.parse(localStorage.getItem(LS_STATE) || "{}"); s.books = s.books || {}; s.set = Object.assign({fs:2, lh:1, mg:1, th:"white", font:"mincho", vrate:1, voice:""}, s.set || {}); s.sort = s.sort || "recent"; return s; }
   catch(e){ return {books:{}, set:{fs:2, lh:1, mg:1, th:"white", font:"mincho"}, sort:"recent"}; }
 }
 function saveState(){ try{ localStorage.setItem(LS_STATE, JSON.stringify(ST)); }catch(e){ toast("読んだ場所を保存できませんでした(ブラウザの保存領域がいっぱい)"); } }
@@ -445,6 +460,7 @@ function go(p, anim = true){
   if(p < 0){ page = 0; render(anim); toast("最初のページです"); return; }
   if(p > pages - 1){ page = pages - 1; render(anim); toast("最後のページです"); return; }
   page = p; render(anim);
+  if(SPK.playing && !SPK.auto) restartSpeak();
 }
 function jump(p){ if(Math.abs(p - page) > 1){ backPage = page; $("backChip").textContent = `‹ ${page + 1} ページに戻る`; $("backChip").classList.remove("hide"); } go(p, false); }
 $("backChip").onclick = () => { if(backPage != null){ const b = backPage; backPage = null; $("backChip").classList.add("hide"); go(b, false); } };
@@ -452,7 +468,7 @@ $("backChip").onclick = () => { if(backPage != null){ const b = backPage; backPa
 // ---------- タップとスワイプ(縦書きの本: 左が次のページ) ----------
 let down = null;
 $("reader").addEventListener("pointerdown", ev => {
-  if(ev.target.closest("#topbar,#botbar,.sheet,#shade") || !B) return;
+  if(ev.target.closest("#topbar,#botbar,.sheet,#shade,#player") || !B) return;
   down = {x:ev.clientX, y:ev.clientY, t:Date.now(), drag:false, id:ev.pointerId};
 });
 $("reader").addEventListener("pointermove", ev => {
@@ -524,7 +540,7 @@ function openMenu(){ document.body.classList.add("menu"); }
 
 // ---------- メニュー ----------
 $("bBack").onclick = () => history.back();
-window.addEventListener("popstate", () => { closeZoom(); if(!$("reader").classList.contains("hide")){ closeSheets(); clearHits(); B = null; $("flow").innerHTML = ""; openShelf(); } });
+window.addEventListener("popstate", () => { closeZoom(); stopSpeak(); if(!$("reader").classList.contains("hide")){ closeSheets(); clearHits(); B = null; $("flow").innerHTML = ""; openShelf(); } });
 $("slider").addEventListener("input", () => { const p = +$("slider").value; const ch = chapterAt(p);
   $("pgInfo").textContent = `${p + 1} / ${pages} ページ`; $("chap").textContent = ch.cur != null ? B.blocks[ch.cur][1] : B.title; });
 $("slider").addEventListener("change", () => jump(+$("slider").value));
@@ -629,6 +645,177 @@ window.addEventListener("resize", () => {
     lastWH = [innerWidth, innerHeight]; relayout(anchorOf(page));
   }, 250);
 });
+
+
+// ---------- 読み上げ(Kindleの読み上げにならう) ----------
+// 声は2通り: スマホ・PCに入っている声(speechSynthesis) / PCの「声のサーバー」(スズカ等。D:\VoiceChanger\yomiage を起動しているときだけ)
+const VSERVER = "http://127.0.0.1:18731";
+const SPK = {playing:false, auto:false, list:null, i:0, ci:0, t0:0, utt:null, audio:null, cache:new Map(), ctl:null,
+  nav:0, seq:0, timer:null, wake:null, client:Math.random().toString(36).slice(2), server:[]};
+const RATES = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
+function sentences(){
+  if(SPK.list && SPK.list.bid === B.id) return SPK.list.s;
+  const out = [];
+  B.blocks.forEach(([k, t], b) => {
+    if(k === "img") return;
+    const re = /[^。！？!?]*(?:[。！？!?]+[」』）)]*|$)/g; let m;
+    while((m = re.exec(t)) && m[0]){
+      if(/[^\s　]/.test(m[0])) out.push({b, st:m.index, en:m.index + m[0].length, text:m[0]});
+      if(re.lastIndex >= t.length) break;
+    }
+  });
+  SPK.list = {bid:B.id, s:out}; return out;
+}
+function startIndex(){
+  const L = sentences(), a = anchorOf(page), len = (B.blocks[a[0]] || ["", ""])[1].length;
+  const at = Math.floor(a[1] * len);
+  for(let i = 0; i < L.length; i++){
+    if(L[i].b > a[0] || (L[i].b === a[0] && L[i].en > at)){
+      // 前のページから続いている文は飛ばして、このページで始まる文から読む(1ページ戻らないように)
+      if(sentPage(i) < page && i + 1 < L.length && sentPage(i + 1) <= page) return i + 1;
+      return i;
+    }
+  }
+  return Math.max(0, L.length - 1);
+}
+function sentPage(i){
+  const s = sentences()[i], r = s && rangeAt(s, s.st, s.st + 1), q = r && r.getClientRects()[0];
+  return q ? pageAtX($("flow").getBoundingClientRect().right - q.right + 1) : page;
+}
+function rangeAt(s, from, to){
+  const tn = els[s.b] && els[s.b].firstChild; if(!tn) return null;
+  const r = document.createRange();
+  r.setStart(tn, Math.min(tn.length, from)); r.setEnd(tn, Math.min(tn.length, Math.max(from, to))); return r;
+}
+function markSentence(){
+  const s = sentences()[SPK.i]; if(!s) return;
+  const r = rangeAt(s, s.st, s.en);
+  if(r && window.CSS && CSS.highlights && window.Highlight) CSS.highlights.set("speak", new Highlight(r));
+}
+// 読んでいる字がほかのページへ行ったら、自動でめくる
+function follow(){
+  if(!SPK.playing) return;
+  const s = sentences()[SPK.i];
+  if(s && !down){
+    let ci = SPK.ci;
+    if(SPK.audio && (ST.set.voice || "").startsWith("s:") && SPK.audio.duration) ci = Math.floor(SPK.audio.currentTime / SPK.audio.duration * (s.en - s.st));
+    else ci = Math.max(ci, Math.floor((performance.now() - SPK.t0) / 1000 * 7 * ST.set.vrate * 0.8));   // 字の位置が来ない声のための見積もり
+    const r = rangeAt(s, s.st + Math.min(ci, s.en - s.st - 1), s.st + Math.min(ci + 1, s.en - s.st));
+    const q = r && r.getClientRects()[0];
+    if(q){
+      const x = $("flow").getBoundingClientRect().right - q.right;
+      const p = pageAtX(x + 1);
+      if(p !== page && p >= 0 && p < pages){ SPK.auto = true; go(p); SPK.auto = false; }
+    }
+  }
+  SPK.timer = setTimeout(follow, 250);
+}
+function speakAt(i){
+  const L = sentences();
+  if(i >= L.length){ stopSpeak(); toast("最後まで読みました"); return; }
+  SPK.i = i; SPK.ci = 0; SPK.t0 = performance.now(); markSentence();
+  if((ST.set.voice || "").startsWith("s:")) playServer(i); else playBrowser(i);
+}
+function jaVoices(){ return window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang)) : []; }
+function playBrowser(i){
+  if(!window.speechSynthesis){ stopSpeak(); toast("このブラウザは読み上げができません"); return; }
+  const s = sentences()[i];
+  const u = new SpeechSynthesisUtterance(s.text);
+  u.lang = "ja-JP";
+  const vs = jaVoices(), v = vs.find(x => "b:" + x.name === ST.set.voice) || vs[0];
+  if(v) u.voice = v;
+  u.rate = ST.set.vrate;
+  u.onboundary = e => { if(SPK.utt === u) SPK.ci = e.charIndex; };
+  const next = () => { if(SPK.playing && SPK.utt === u){ SPK.utt = null; speakAt(i + 1); } };
+  u.onend = next;
+  u.onerror = e => { if(e.error !== "interrupted" && e.error !== "canceled") next(); };
+  SPK.utt = u;
+  speechSynthesis.speak(u);
+}
+function fetchSay(i){
+  if(SPK.cache.has(i)) return SPK.cache.get(i);
+  const s = sentences()[i]; if(!s) return null;
+  const p = fetch(VSERVER + "/api/say", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({voice:+ST.set.voice.slice(2), text:s.text, client:SPK.client, nav:SPK.nav}), signal:SPK.ctl.signal})
+    .then(r => { if(!r.ok) throw new Error("say " + r.status); return r.blob(); })
+    .then(b => URL.createObjectURL(b));
+  p.catch(() => {});      // 先読みの失敗はここでは無視(使うときの await で受け止めて、ブラウザの声に切りかえる)
+  SPK.cache.set(i, p); return p;
+}
+async function playServer(i){
+  const my = ++SPK.seq;
+  let url;
+  try{ url = await fetchSay(i); }
+  catch(e){
+    if(!SPK.playing || my !== SPK.seq) return;
+    toast("PCの声のサーバーにつながりません。ふつうの声で読みます");
+    ST.set.voice = ""; saveState(); fillVoices(); playBrowser(i); return;
+  }
+  for(let k = 1; k <= 3; k++) fetchSay(i + k);
+  if(!SPK.playing || my !== SPK.seq) return;
+  const a = SPK.audio || (SPK.audio = new Audio());
+  a.src = url; a.playbackRate = ST.set.vrate;
+  a.onended = () => { if(SPK.playing && my === SPK.seq) speakAt(i + 1); };
+  a.play().catch(() => { toast("音を出せませんでした。もう一度 ▶ を押してください"); pauseSpeak(); });
+}
+function resetFetch(){
+  if(SPK.ctl) SPK.ctl.abort();
+  SPK.ctl = new AbortController(); SPK.nav++;
+  SPK.cache.forEach(p => p.then(u => URL.revokeObjectURL(u)).catch(() => {}));
+  SPK.cache.clear();
+}
+function silence(){
+  SPK.seq++; SPK.utt = null;
+  if(window.speechSynthesis) speechSynthesis.cancel();
+  if(SPK.audio){ SPK.audio.onended = null; SPK.audio.pause(); }
+}
+async function startSpeak(fromI){
+  closeSheets(); document.body.classList.remove("menu");
+  $("player").classList.remove("hide");
+  SPK.playing = true; $("pPlay").textContent = "⏸";
+  resetFetch(); silence();
+  try{ if(navigator.wakeLock && !SPK.wake) SPK.wake = await navigator.wakeLock.request("screen"); }catch(e){ SPK.wake = null; }   // 画面が消えないように(できない機械もある)
+  const at = fromI == null ? startIndex() : fromI;     // 先に読む場所を決める(follow が古い場所へめくらないように)
+  speakAt(at);
+  clearTimeout(SPK.timer); follow();
+}
+function restartSpeak(){ silence(); resetFetch(); setTimeout(() => { if(SPK.playing) speakAt(startIndex()); }, 0); }
+function pauseSpeak(){ SPK.playing = false; $("pPlay").textContent = "▶"; silence(); clearTimeout(SPK.timer); }
+function stopSpeak(){
+  pauseSpeak(); $("player").classList.add("hide");
+  if(window.CSS && CSS.highlights) CSS.highlights.delete("speak");
+  if(SPK.wake){ SPK.wake.release().catch(() => {}); SPK.wake = null; }
+}
+function fillVoices(){
+  const sel = $("pVoice"), cur = ST.set.voice || "";
+  const opts = [['', 'ふつうの声']].concat(jaVoices().map(v => ["b:" + v.name, v.name.replace(/Microsoft |Google |\(.*?\)|日本語|Japanese/g, "").trim() || v.name]))
+    .concat(SPK.server.map(v => ["s:" + v.id, "PC: " + v.name]));
+  sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("");
+  sel.value = opts.some(o => o[0] === cur) ? cur : "";
+  $("pRate").textContent = "×" + ST.set.vrate;
+}
+async function loadServerVoices(){
+  try{
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 1500);
+    const r = await fetch(VSERVER + "/api/voices", {signal:ctl.signal, cache:"no-store"});
+    const d = await r.json();
+    SPK.server = (d.ok && Array.isArray(d.voices)) ? d.voices : [];
+  }catch(e){ SPK.server = []; }      // 声のサーバーが動いていない(スマホ・外出先)ときは、ふつうの声だけ
+  fillVoices();
+}
+if(window.speechSynthesis) speechSynthesis.addEventListener("voiceschanged", fillVoices);
+$("bVoice").onclick = () => { if(ST.set.vrate == null) ST.set.vrate = 1; fillVoices(); loadServerVoices(); startSpeak(); };
+$("pPlay").onclick = () => { if(SPK.playing) pauseSpeak(); else startSpeak(SPK.i); };
+$("pClose").onclick = stopSpeak;
+$("pVoice").onchange = () => { ST.set.voice = $("pVoice").value; saveState(); if(SPK.playing){ silence(); resetFetch(); speakAt(SPK.i); } };
+function setRate(d){
+  const k = Math.max(0, Math.min(RATES.length - 1, RATES.indexOf(ST.set.vrate) + d));
+  ST.set.vrate = RATES[k] || 1; saveState(); $("pRate").textContent = "×" + ST.set.vrate;
+  if(SPK.audio && (ST.set.voice || "").startsWith("s:")) SPK.audio.playbackRate = ST.set.vrate;
+  else if(SPK.playing && SPK.utt){ silence(); speakAt(SPK.i); }    // ふつうの声は読み直さないと速さが変わらない
+}
+$("pSlow").onclick = () => setRate(-1);
+$("pFast").onclick = () => setRate(1);
 
 $("rev").textContent = REV;
 start();
