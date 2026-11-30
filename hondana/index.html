@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff">
+<title>よむ本棚</title>
+<style>
+:root{
+  --bg:#ffffff; --fg:#1f1f1f; --sub:#777; --bar:#f7f7f7; --line:#ddd; --accent:#1a73c9;
+  --mincho:"Hiragino Mincho ProN","Hiragino Mincho Pro","Yu Mincho","YuMincho","BIZ UDPMincho","Noto Serif JP","Noto Serif CJK JP","Source Han Serif JP",serif;
+  --gothic:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","YuGothic","BIZ UDPGothic","Noto Sans JP","Noto Sans CJK JP",sans-serif;
+}
+body.th-sepia{--bg:#f6efdc;--fg:#3a2f1f;--sub:#8a7a60;--bar:#efe6cf;--line:#d9ccae}
+body.th-green{--bg:#dcebd5;--fg:#1f2d1c;--sub:#5f735a;--bar:#d1e3c8;--line:#b8ceae}
+body.th-black{--bg:#000000;--fg:#cfcfcf;--sub:#888;--bar:#161616;--line:#333;--accent:#6fb1ff}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:var(--gothic)}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+.hide{display:none!important}
+
+/* ---------- 合言葉 ---------- */
+#gate{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px}
+#gate form{width:100%;max-width:340px;text-align:center}
+#gate h1{font-family:var(--mincho);font-weight:600;font-size:26px;margin:0 0 6px}
+#gate p{color:var(--sub);font-size:13px;margin:0 0 22px}
+#gate input{width:100%;font-size:18px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg)}
+#gate button{margin-top:12px;width:100%;padding:12px;border-radius:10px;background:var(--accent);color:#fff;font-size:16px}
+#gateErr{color:#c0392b;font-size:14px;min-height:1.4em;margin-top:10px}
+
+/* ---------- 本棚 ---------- */
+#shelf{min-height:100%;padding:0 0 40px}
+#shelf header{position:sticky;top:0;z-index:2;background:var(--bar);border-bottom:1px solid var(--line);
+  display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
+#shelf header h1{margin:0;font-size:19px;font-family:var(--mincho)}
+#rev{font-size:11px;color:var(--sub)}
+#shelfSort{display:flex;gap:6px;padding:12px 16px 0}
+#shelfSort button{font-size:13px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);color:var(--sub)}
+#shelfSort button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:18px 14px;padding:16px}
+.book{text-align:left}
+.cover{position:relative;aspect-ratio:2/3;border-radius:3px 6px 6px 3px;overflow:hidden;
+  box-shadow:0 2px 6px rgba(0,0,0,.25), inset 4px 0 0 rgba(0,0,0,.12)}
+.cover .t{position:absolute;inset:10% 12%;writing-mode:vertical-rl;font-family:var(--mincho);font-weight:600;
+  color:#fff;font-size:15px;line-height:1.35;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.cover .new{position:absolute;left:6px;bottom:6px;background:#fff;color:#222;font-size:10px;padding:1px 6px;border-radius:3px}
+.pbar{height:3px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
+.pbar i{display:block;height:100%;background:var(--accent)}
+.bmeta{font-size:12px;color:var(--sub);margin-top:4px;display:flex;justify-content:space-between}
+.btitle{font-size:12px;margin-top:2px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#shelfFoot{text-align:center;font-size:12px;color:var(--sub);padding:10px}
+#shelfFoot button{text-decoration:underline;color:var(--sub);font-size:12px}
+
+/* ---------- 読書 ---------- */
+#reader{position:fixed;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#vp{position:absolute;overflow:hidden}
+#flow{position:absolute;top:0;right:0;height:100%;writing-mode:vertical-rl;-webkit-writing-mode:vertical-rl;
+  line-break:strict;text-align:justify;font-feature-settings:"palt" 0;will-change:transform}
+#flow.mincho{font-family:var(--mincho)} #flow.gothic{font-family:var(--gothic)}
+#flow p{margin:0;text-indent:1em;line-height:var(--lh)}
+#flow p.li{text-indent:0}
+/* 見出しも本文と同じ行の幅(1行ぶん)に収める。2行ぶんにするとページの境目で切れることがある */
+#flow h3{margin:0;margin-block-start:var(--lh);font-size:1.22em;line-height:var(--lh);font-weight:700}
+#flow .fig{height:100%;display:flex;align-items:center;justify-content:center}
+#flow .fig img{max-width:96%;max-height:96%;display:block}
+body.th-black #flow .fig img{filter:brightness(.85)}
+::highlight(hit){background:#ffe066;color:#000}
+
+#ribbon{position:absolute;top:0;right:22px;width:16px;height:30px;background:var(--accent);
+  clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
+#status{position:absolute;left:0;right:0;bottom:calc(6px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;
+  padding:0 18px;font-size:11px;color:var(--sub);pointer-events:none}
+#busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:14px;color:var(--sub);background:var(--bg)}
+
+/* メニュー(まん中をタップで出る) */
+#topbar,#botbar{position:absolute;left:0;right:0;background:var(--bar);border-color:var(--line);border-style:solid;border-width:0;
+  transition:transform .2s ease,opacity .2s;z-index:5;touch-action:manipulation}
+#topbar{top:0;border-bottom-width:1px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px;display:flex;align-items:center;gap:4px}
+#topbar .ttl{flex:1;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+#topbar button{min-width:42px;height:40px;font-size:15px;border-radius:8px}
+#topbar button:active{background:var(--line)}
+#botbar{bottom:0;border-top-width:1px;padding:10px 16px calc(12px + env(safe-area-inset-bottom))}
+#botbar .row{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--sub)}
+#chap{font-size:13px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:6px;text-align:center}
+#slider{width:100%;direction:rtl;margin:6px 0;accent-color:var(--accent);height:28px}
+#backChip{font-size:12px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--fg)}
+body:not(.menu) #topbar{transform:translateY(-100%);opacity:0;pointer-events:none}
+body:not(.menu) #botbar{transform:translateY(100%);opacity:0;pointer-events:none}
+body.menu #status{opacity:0}
+
+/* 下から出るパネル */
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:78%;background:var(--bar);border-top:1px solid var(--line);
+  border-radius:14px 14px 0 0;z-index:8;display:flex;flex-direction:column;touch-action:pan-y;user-select:text;-webkit-user-select:text;
+  padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -4px 18px rgba(0,0,0,.15)}
+.sheet .sh{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px;font-size:15px;font-weight:600}
+.sheet .sh button{font-size:14px;font-weight:400;color:var(--accent);padding:4px 6px}
+.sheet .sb{overflow:auto;padding:0 16px 16px;-webkit-overflow-scrolling:touch}
+#shade{position:absolute;inset:0;background:rgba(0,0,0,.25);z-index:7}
+.tabs{display:flex;gap:6px;padding:0 16px 8px}
+.tabs button{flex:1;padding:7px;border-radius:8px;border:1px solid var(--line);font-size:13px}
+.tabs button.on{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.li2{display:flex;justify-content:space-between;gap:10px;padding:11px 2px;border-bottom:1px solid var(--line);font-size:14px;width:100%;text-align:left}
+.li2 .pg{color:var(--sub);font-size:12px;white-space:nowrap}
+.li2.cur{color:var(--accent);font-weight:600}
+.li2 .del{color:var(--sub);font-size:12px;padding:0 4px}
+.empty{color:var(--sub);font-size:13px;padding:16px 2px}
+#q{width:100%;font-size:16px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+.hit{display:block;padding:10px 2px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6;width:100%;text-align:left}
+.hit b{background:#ffe066;color:#000;font-weight:400}
+.opt{margin:6px 0 16px}
+.opt .lb{font-size:12px;color:var(--sub);margin-bottom:6px}
+.seg{display:flex;gap:6px}
+.seg button{flex:1;padding:9px 4px;border-radius:8px;border:1px solid var(--line);font-size:14px;background:var(--bg)}
+.seg button.on{border:2px solid var(--accent);padding:8px 3px}
+.sw{height:34px}
+.fsz{display:flex;align-items:center;gap:10px}
+.fsz button{width:48px;height:40px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.fsz .dots{flex:1;display:flex;justify-content:space-between;align-items:center;padding:0 4px}
+.fsz .dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
+.fsz .dots i.on{background:var(--accent);transform:scale(1.5)}
+#toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:rgba(30,30,30,.9);color:#fff;font-size:13px;
+  padding:8px 14px;border-radius:999px;z-index:20;pointer-events:none;transition:opacity .3s}
+</style>
+</head>
+<body>
+
+<div id="gate" class="hide">
+  <form id="gateForm" autocomplete="off">
+    <h1>よむ本棚</h1>
+    <p>合言葉を入れてください(ボードゲームと同じ合言葉)</p>
+    <input id="pw" type="password" placeholder="合言葉" autocomplete="current-password">
+    <button type="submit" id="gateBtn">開く</button>
+    <div id="gateErr"></div>
+  </form>
+</div>
+
+<div id="shelf" class="hide">
+  <header><h1>よむ本棚</h1><span id="rev">rev1</span></header>
+  <div id="shelfSort"><button data-s="recent" class="on">最近読んだ順</button><button data-s="title">題名順</button></div>
+  <div id="grid"></div>
+  <div id="shelfFoot"><button id="forget">この端末の合言葉を消す</button></div>
+</div>
+
+<div id="reader" class="hide">
+  <div id="vp"><div id="flow" class="mincho"></div></div>
+  <div id="ribbon" class="hide"></div>
+  <div id="status"><span id="stL"></span><span id="stR"></span></div>
+  <div id="topbar">
+    <button id="bBack" title="本棚へ">‹ 本棚</button>
+    <div class="ttl" id="rTitle"></div>
+    <button id="bToc" title="目次">目次</button>
+    <button id="bFind" title="検索">🔍</button>
+    <button id="bAa" title="表示の設定">Aa</button>
+    <button id="bMark" title="しおり">🔖</button>
+  </div>
+  <div id="botbar">
+    <div id="chap"></div>
+    <input id="slider" type="range" min="0" max="0" value="0" step="1">
+    <div class="row"><span id="pgInfo"></span><button id="backChip" class="hide"></button><span id="pctInfo"></span></div>
+  </div>
+  <div id="shade" class="hide"></div>
+
+  <div class="sheet hide" id="pToc">
+    <div class="sh"><span>目次・しおり</span><button data-close>閉じる</button></div>
+    <div class="tabs"><button data-t="toc" class="on">目次</button><button data-t="marks">しおり</button></div>
+    <div class="sb" id="tocBody"></div>
+  </div>
+  <div class="sheet hide" id="pFind">
+    <div class="sh"><span>本の中を検索</span><button data-close>閉じる</button></div>
+    <div class="sb"><input id="q" type="search" placeholder="ことばを入れて Enter" enterkeyhint="search"><div id="hits"></div></div>
+  </div>
+  <div class="sheet hide" id="pAa">
+    <div class="sh"><span>表示の設定</span><button data-close>閉じる</button></div>
+    <div class="sb">
+      <div class="opt"><div class="lb">文字の大きさ</div>
+        <div class="fsz"><button id="fsDown" style="font-size:13px">あ</button><div class="dots" id="fsDots"></div><button id="fsUp" style="font-size:21px">あ</button></div></div>
+      <div class="opt"><div class="lb">書体</div><div class="seg" data-k="font">
+        <button data-v="mincho" style="font-family:var(--mincho)">明朝</button><button data-v="gothic" style="font-family:var(--gothic)">ゴシック</button></div></div>
+      <div class="opt"><div class="lb">行の間</div><div class="seg" data-k="lh">
+        <button data-v="0">せまい</button><button data-v="1">ふつう</button><button data-v="2">ひろい</button></div></div>
+      <div class="opt"><div class="lb">余白</div><div class="seg" data-k="mg">
+        <button data-v="0">せまい</button><button data-v="1">ふつう</button><button data-v="2">ひろい</button></div></div>
+      <div class="opt"><div class="lb">背景の色</div><div class="seg" data-k="th">
+        <button class="sw" data-v="white" style="background:#fff;color:#222">白</button>
+        <button class="sw" data-v="sepia" style="background:#f6efdc;color:#3a2f1f">セピア</button>
+        <button class="sw" data-v="green" style="background:#dcebd5;color:#1f2d1c">緑</button>
+        <button class="sw" data-v="black" style="background:#000;color:#ccc">黒</button></div></div>
+    </div>
+  </div>
+  <div id="busy" class="hide">本をひらいています…</div>
+</div>
+<div id="toast" style="opacity:0"></div>
+
+<script>
+"use strict";
+const REV = "rev1";
+const LS_PW = "boardgames_pw";          // ボードゲームと同じ合言葉を使う(同じサイトなので2回目から自動)
+const LS_STATE = "hondana_state";
+const FS = [14, 16, 18, 20, 22, 25, 28, 32];
+const LH = [1.6, 1.8, 2.05];
+const MG = [10, 22, 40];
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder();
+
+let KEY = null, SHELF = null;
+let ST = loadState();
+let B = null;            // 開いている本 {id,title,blocks}
+let els = [];            // 段落の要素
+let starts = [], widths = [], PW = 0, pages = 1, page = 0, heads = [];
+let backPage = null;
+
+function loadState(){
+  try{ const s = JSON.parse(localStorage.getItem(LS_STATE) || "{}"); s.books = s.books || {}; s.set = Object.assign({fs:2, lh:1, mg:1, th:"white", font:"mincho"}, s.set || {}); s.sort = s.sort || "recent"; return s; }
+  catch(e){ return {books:{}, set:{fs:2, lh:1, mg:1, th:"white", font:"mincho"}, sort:"recent"}; }
+}
+function saveState(){ try{ localStorage.setItem(LS_STATE, JSON.stringify(ST)); }catch(e){ toast("読んだ場所を保存できませんでした(ブラウザの保存領域がいっぱい)"); } }
+function toast(t){ const e = $("toast"); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(()=>e.style.opacity = 0, 2200); }
+function esc(s){ return s.replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function show(id){ for(const k of ["gate","shelf","reader"]) $(k).classList.toggle("hide", k !== id); }
+
+// ---------- 暗号 ----------
+function b64d(s){ const b = atob(s), u = new Uint8Array(b.length); for(let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
+async function deriveKey(pw, salt){
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name:"PBKDF2", salt, iterations:600000, hash:"SHA-256"}, base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+}
+async function unseal(key, s){
+  const i = s.indexOf(".");
+  const plain = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64d(s.slice(0, i))}, key, b64d(s.slice(i + 1)));
+  const r = new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("deflate-raw")));
+  return JSON.parse(await r.text());
+}
+function loadScript(src){
+  return new Promise((ok, ng) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => ng(new Error(src)); document.head.appendChild(s); });
+}
+
+// ---------- はじまり ----------
+async function start(){
+  applyTheme();
+  if(!window.crypto || !crypto.subtle || !window.DecompressionStream){
+    show("gate"); $("gateErr").textContent = "このブラウザでは開けません。新しい Chrome か Safari で開いてください"; $("gateBtn").disabled = true; return;
+  }
+  try{ await loadScript("data/shelf.js"); }
+  catch(e){ show("gate"); $("gateErr").textContent = "本のデータ(data/shelf.js)が見つかりません。AIに「よむ本棚のデータが無い」と伝えてください"; $("gateBtn").disabled = true; return; }
+  const pw = localStorage.getItem(LS_PW);
+  if(pw && await tryOpen(pw)) return openShelf();
+  show("gate"); $("pw").focus();
+}
+async function tryOpen(pw){
+  try{
+    const s = window.__SHELF, i = s.indexOf(".");
+    const key = await deriveKey(pw, b64d(s.slice(0, i)));
+    SHELF = await unseal(key, s.slice(i + 1)); KEY = key; return true;
+  }catch(e){ return false; }
+}
+$("gateForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const pw = $("pw").value.trim(); if(!pw) return;
+  $("gateErr").textContent = "確認しています…"; $("gateBtn").disabled = true;
+  const ok = await tryOpen(pw);
+  $("gateBtn").disabled = false;
+  if(!ok){ $("gateErr").textContent = "合言葉が違います"; return; }
+  $("gateErr").textContent = ""; localStorage.setItem(LS_PW, pw); openShelf();
+});
+$("forget").onclick = () => { if(confirm("この端末に保存した合言葉を消しますか?(読んだ場所は消えません)")){ localStorage.removeItem(LS_PW); location.reload(); } };
+
+// ---------- 本棚 ----------
+function coverColor(t){
+  let h = 0; for(const c of t) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  const hue = h % 360; return `linear-gradient(160deg,hsl(${hue},45%,42%),hsl(${(hue + 30) % 360},50%,26%))`;
+}
+function openShelf(){
+  show("shelf"); history.replaceState({v:"shelf"}, "");
+  document.querySelectorAll("#shelfSort button").forEach(b => b.classList.toggle("on", b.dataset.s === ST.sort));
+  const list = SHELF.books.slice();
+  if(ST.sort === "title") list.sort((a, b) => a.title.localeCompare(b.title, "ja"));
+  else list.sort((a, b) => ((ST.books[b.id] || {}).t || 0) - ((ST.books[a.id] || {}).t || 0) || a.title.localeCompare(b.title, "ja"));
+  $("grid").innerHTML = list.map(b => {
+    const s = ST.books[b.id] || {}, pct = s.pct || 0;
+    return `<button class="book" data-id="${b.id}"><div class="cover" style="background:${coverColor(b.title)}"><div class="t">${esc(b.title)}</div>${s.t ? "" : '<span class="new">新着</span>'}</div>
+      <div class="pbar"><i style="width:${pct}%"></i></div><div class="bmeta"><span>${pct}%</span><span>${Math.ceil(b.chars / 600)}分</span></div>
+      <div class="btitle">${esc(b.title)}</div></button>`;
+  }).join("") || '<div class="empty">本棚に本がありません</div>';
+}
+$("grid").addEventListener("click", ev => { const b = ev.target.closest(".book"); if(b) openBook(b.dataset.id); });
+$("shelfSort").addEventListener("click", ev => { const b = ev.target.closest("button"); if(!b) return; ST.sort = b.dataset.s; saveState(); openShelf(); });
+
+// ---------- 本をひらく ----------
+async function openBook(id){
+  const meta = SHELF.books.find(b => b.id === id); if(!meta) return;
+  show("reader"); $("busy").classList.remove("hide"); $("busy").textContent = "本をひらいています…";
+  document.body.classList.remove("menu"); closeSheets();
+  history.pushState({v:"reader"}, "");
+  try{
+    if(!(window.__BOOK && window.__BOOK[id])) await loadScript("data/b_" + id + ".js");
+    const book = await unseal(KEY, window.__BOOK[id]);
+    B = {id, title:book.title, blocks:book.blocks};
+  }catch(e){
+    $("busy").textContent = "この本を開けませんでした。ページを読みこみ直してください(だめならAIに伝えてください)"; return;
+  }
+  $("rTitle").textContent = B.title;
+  const html = [];
+  heads = [];
+  B.blocks.forEach(([k, t], i) => {
+    if(k === "h"){ heads.push(i); html.push(`<h3 data-i="${i}">${esc(t)}</h3>`); }
+    else if(k === "img") html.push(`<div class="fig" data-i="${i}"><img src="${t}" alt=""></div>`);
+    else html.push(`<p data-i="${i}"${/^([・●○■□◆◇▼▶►\-–—*※]|[①-⑳])/.test(t) ? ' class="li"' : ""}>${esc(t)}</p>`);
+  });
+  $("flow").innerHTML = html.join("");
+  els = Array.from($("flow").children);
+  const s = ST.books[id] || {};
+  await waitImages();
+  relayout(s.a || [0, 0]);
+  $("busy").classList.add("hide");
+  if(!s.t) toast("まん中をタップでメニュー、左をタップで次のページ");
+  touchBook();
+}
+function waitImages(){
+  const imgs = $("flow").querySelectorAll("img");
+  return Promise.all(Array.from(imgs).map(im => im.complete ? 0 : new Promise(r => { im.onload = im.onerror = r; })));
+}
+
+// ---------- ページを組む ----------
+function applyTheme(){
+  document.body.className = document.body.className.replace(/\bth-\w+/g, "").trim();
+  if(ST.set.th !== "white") document.body.classList.add("th-" + ST.set.th);
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue("--bar").trim() || "#fff";
+}
+function relayout(anchor){
+  const fs = FS[ST.set.fs], L = Math.round(fs * LH[ST.set.lh]), mg = MG[ST.set.mg];
+  const W = window.innerWidth, H = window.innerHeight;
+  const top = 34 + mg * 0.4, bottom = 30 + mg * 0.4;
+  const n = Math.max(3, Math.floor((W - mg * 2) / L));
+  PW = n * L;
+  const vp = $("vp"), flow = $("flow");
+  vp.style.left = Math.round((W - PW) / 2) + "px"; vp.style.width = PW + "px";
+  vp.style.top = Math.round(top) + "px"; vp.style.height = Math.round(H - top - bottom) + "px";
+  flow.className = ST.set.font;
+  flow.style.fontSize = fs + "px"; flow.style.setProperty("--lh", L + "px");
+  flow.style.transition = "none"; flow.style.transform = "none";
+  els.forEach(e => { if(e.classList.contains("fig")) e.style.width = PW + "px"; });
+  // ページの区切りは、1行ずつ実際の位置を見て決める(行の幅を足し算で決めると、字の種類によって
+  // 少しずつずれて、ページの端で行が切れることがあった)。図は1ページまるごと使う
+  const fr = flow.getBoundingClientRect().right;
+  starts = new Array(els.length); widths = new Array(els.length);
+  const lines = [];
+  const rg = document.createRange();
+  for(let i = 0; i < els.length; i++){
+    const e = els[i], r = e.getBoundingClientRect();
+    starts[i] = fr - r.right; widths[i] = r.width;
+    if(e.classList.contains("fig") || !e.firstChild){ lines.push([starts[i], starts[i] + r.width, 1]); continue; }
+    rg.selectNodeContents(e);
+    const rs = Array.from(rg.getClientRects()).map(q => [fr - q.right, fr - q.left]).sort((x, y) => x[0] - y[0]);
+    let cur = null;
+    for(const q of rs){
+      if(q[1] - q[0] < 0.5) continue;
+      if(cur && q[0] < cur[1] - 1){ cur[1] = Math.max(cur[1], q[1]); continue; }
+      if(cur) lines.push([cur[0], cur[1], 0]);
+      cur = [q[0], q[1]];
+    }
+    if(cur) lines.push([cur[0], cur[1], 0]);
+  }
+  pStart = []; pEnd = [];
+  let ps = null, pe = 0;
+  for(const [s0, e0, fig] of lines){
+    if(fig){ if(ps != null){ pStart.push(ps); pEnd.push(pe); } pStart.push(s0); pEnd.push(e0); ps = null; continue; }
+    if(ps == null){ ps = s0; pe = e0; }
+    else if(e0 - ps <= PW + 0.5){ pe = Math.max(pe, e0); }
+    else { pStart.push(ps); pEnd.push(pe); ps = s0; pe = e0; }
+  }
+  if(ps != null){ pStart.push(ps); pEnd.push(pe); }
+  if(!pStart.length){ pStart = [0]; pEnd = [PW]; }
+  pages = pStart.length;
+  $("slider").max = pages - 1;
+  page = Math.min(pages - 1, pageOf(anchor));
+  render(false);
+}
+let pStart = [0], pEnd = [0];
+function pageAtX(x){
+  let lo = 0, hi = pStart.length - 1, ans = 0;
+  while(lo <= hi){ const m = (lo + hi) >> 1; if(pStart[m] <= x + 0.5){ ans = m; lo = m + 1; } else hi = m - 1; }
+  return ans;
+}
+function pageOf(a){
+  const i = Math.min(Math.max(0, a[0] | 0), els.length - 1);
+  if(i < 0 || !els.length) return 0;
+  return pageAtX(starts[i] + (a[1] || 0) * widths[i]);
+}
+function anchorOf(p){
+  const x = pStart[p] + 1;
+  let lo = 0, hi = els.length - 1, ans = 0;
+  while(lo <= hi){ const m = (lo + hi) >> 1; if(starts[m] <= x){ ans = m; lo = m + 1; } else hi = m - 1; }
+  const w = widths[ans] || 1;
+  return [ans, Math.max(0, Math.min(0.999, (x - starts[ans]) / w))];
+}
+function chapterAt(p){
+  let cur = null, next = null;
+  for(const i of heads){ const hp = pageAtX(starts[i]); if(hp <= p) cur = i; else { next = hp; break; } }
+  return {cur, nextPage: next};
+}
+function place(dx){
+  // 今のページの行だけ見せる(次のページの行が左の端から少しのぞかないように、左側を隠す)
+  const used = pEnd[page] - pStart[page];
+  $("vp").style.clipPath = dx ? "none" : `inset(0 0 0 ${Math.max(0, PW - used - 3)}px)`;
+  $("flow").style.transform = `translateX(${pStart[page] + (dx || 0)}px)`;
+}
+function render(anim){
+  const flow = $("flow");
+  flow.style.transition = anim ? "transform .28s ease" : "none";
+  place(0);
+  const pct = pages > 1 ? Math.round(page / (pages - 1) * 100) : 100;
+  const ch = chapterAt(page);
+  const left = ch.nextPage != null ? `この章の残り ${ch.nextPage - page} ページ` : `本の残り ${pages - 1 - page} ページ`;
+  $("stL").textContent = left; $("stR").textContent = pct + "%";
+  $("pgInfo").textContent = `${page + 1} / ${pages} ページ`; $("pctInfo").textContent = pct + "%";
+  $("chap").textContent = ch.cur != null ? B.blocks[ch.cur][1] : B.title;
+  $("slider").value = page;
+  const mk = (ST.books[B.id] || {}).marks || [];
+  $("ribbon").classList.toggle("hide", !mk.some(m => pageOf(m.a) === page));
+  $("bMark").style.color = mk.some(m => pageOf(m.a) === page) ? "var(--accent)" : "";
+  // 検索の色づけは、ページが変わっても残す(Kindleと同じ)
+  const s = ST.books[B.id] = ST.books[B.id] || {};
+  s.a = anchorOf(page); s.pct = pct; s.t = Date.now(); saveState();
+}
+function touchBook(){ const s = ST.books[B.id] = ST.books[B.id] || {}; s.t = Date.now(); saveState(); }
+function go(p, anim = true){
+  if(p < 0){ page = 0; render(anim); toast("最初のページです"); return; }
+  if(p > pages - 1){ page = pages - 1; render(anim); toast("最後のページです"); return; }
+  page = p; render(anim);
+}
+function jump(p){ if(Math.abs(p - page) > 1){ backPage = page; $("backChip").textContent = `‹ ${page + 1} ページに戻る`; $("backChip").classList.remove("hide"); } go(p, false); }
+$("backChip").onclick = () => { if(backPage != null){ const b = backPage; backPage = null; $("backChip").classList.add("hide"); go(b, false); } };
+
+// ---------- タップとスワイプ(縦書きの本: 左が次のページ) ----------
+let down = null;
+$("reader").addEventListener("pointerdown", ev => {
+  if(ev.target.closest("#topbar,#botbar,.sheet,#shade") || !B) return;
+  down = {x:ev.clientX, y:ev.clientY, t:Date.now(), drag:false, id:ev.pointerId};
+});
+$("reader").addEventListener("pointermove", ev => {
+  if(!down || ev.pointerId !== down.id) return;
+  const dx = ev.clientX - down.x;
+  if(!down.drag && Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(ev.clientY - down.y)){ down.drag = true; document.body.classList.remove("menu"); }
+  if(down.drag){
+    let d = dx; if((page === 0 && d < 0) || (page === pages - 1 && d > 0)) d *= 0.3;
+    $("flow").style.transition = "none"; place(d || 0.001);
+  }
+});
+function endPointer(ev){
+  if(!down || ev.pointerId !== down.id) return;
+  const d = down; down = null;
+  const dx = ev.clientX - d.x;
+  if(d.drag){
+    const fast = Math.abs(dx) / Math.max(1, Date.now() - d.t) > 0.4;
+    if(dx > PW * 0.15 || (fast && dx > 30)) go(page + 1); else if(dx < -PW * 0.15 || (fast && dx < -30)) go(page - 1); else render(true);
+    return;
+  }
+  if(ev.type === "pointercancel") return;
+  if(document.body.classList.contains("menu")){ document.body.classList.remove("menu"); return; }
+  const W = window.innerWidth;
+  if(d.x < W * 0.3) go(page + 1); else if(d.x > W * 0.7) go(page - 1); else openMenu();
+}
+$("reader").addEventListener("pointerup", endPointer);
+$("reader").addEventListener("pointercancel", endPointer);
+document.addEventListener("keydown", ev => {
+  if($("reader").classList.contains("hide") || ev.target.tagName === "INPUT") return;
+  if(ev.key === "ArrowLeft" || ev.key === " " || ev.key === "PageDown") { go(page + 1); ev.preventDefault(); }
+  else if(ev.key === "ArrowRight" || ev.key === "PageUp") { go(page - 1); ev.preventDefault(); }
+  else if(ev.key === "Escape"){ if(anySheet()) closeSheets(); else document.body.classList.toggle("menu"); }
+});
+function openMenu(){ document.body.classList.add("menu"); }
+
+// ---------- メニュー ----------
+$("bBack").onclick = () => history.back();
+window.addEventListener("popstate", () => { if(!$("reader").classList.contains("hide")){ closeSheets(); clearHits(); B = null; $("flow").innerHTML = ""; openShelf(); } });
+$("slider").addEventListener("input", () => { const p = +$("slider").value; const ch = chapterAt(p);
+  $("pgInfo").textContent = `${p + 1} / ${pages} ページ`; $("chap").textContent = ch.cur != null ? B.blocks[ch.cur][1] : B.title; });
+$("slider").addEventListener("change", () => jump(+$("slider").value));
+
+function anySheet(){ return !!document.querySelector(".sheet:not(.hide)"); }
+function openSheet(id){ closeSheets(); $(id).classList.remove("hide"); $("shade").classList.remove("hide"); }
+function closeSheets(){ document.querySelectorAll(".sheet").forEach(s => s.classList.add("hide")); $("shade").classList.add("hide"); }
+$("shade").onclick = closeSheets;
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = closeSheets);
+
+// 目次・しおり
+let tocTab = "toc";
+$("bToc").onclick = () => { tocTab = "toc"; drawToc(); openSheet("pToc"); };
+document.querySelectorAll("#pToc .tabs button").forEach(b => b.onclick = () => { tocTab = b.dataset.t; drawToc(); });
+function drawToc(){
+  document.querySelectorAll("#pToc .tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === tocTab));
+  const body = $("tocBody");
+  if(tocTab === "toc"){
+    if(!heads.length){ body.innerHTML = '<div class="empty">この本には見出しが見つかりませんでした</div>'; return; }
+    const cur = chapterAt(page).cur;
+    body.innerHTML = `<button class="li2" data-p="0"><span>はじめ</span><span class="pg">1</span></button>` + heads.map(i => {
+      const p = pageAtX(starts[i]);
+      return `<button class="li2${i === cur ? " cur" : ""}" data-p="${p}"><span>${esc(B.blocks[i][1])}</span><span class="pg">${p + 1}</span></button>`;
+    }).join("");
+    const c = body.querySelector(".cur"); if(c) setTimeout(() => c.scrollIntoView({block:"center"}), 0);
+  }else{
+    const mk = ((ST.books[B.id] || {}).marks || []).map(m => ({m, p:pageOf(m.a)})).sort((a, b) => a.p - b.p);
+    if(!mk.length){ body.innerHTML = '<div class="empty">しおりはまだありません。上の 🔖 で今のページにしおりをはさめます</div>'; return; }
+    body.innerHTML = mk.map(({m, p}) => `<div class="li2" style="padding:0"><button class="li2" style="border:0" data-p="${p}"><span>${esc(m.s || "")}</span><span class="pg">${p + 1}</span></button><button class="del" data-del="${m.t}">消す</button></div>`).join("");
+  }
+}
+$("tocBody").addEventListener("click", ev => {
+  const del = ev.target.closest("[data-del]");
+  if(del){ const s = ST.books[B.id]; s.marks = (s.marks || []).filter(m => String(m.t) !== del.dataset.del); saveState(); drawToc(); render(false); return; }
+  const b = ev.target.closest("[data-p]"); if(!b) return;
+  closeSheets(); document.body.classList.remove("menu"); jump(+b.dataset.p);
+});
+$("bMark").onclick = () => {
+  const s = ST.books[B.id] = ST.books[B.id] || {}; s.marks = s.marks || [];
+  const on = s.marks.filter(m => pageOf(m.a) === page);
+  if(on.length){ s.marks = s.marks.filter(m => pageOf(m.a) !== page); toast("しおりをはずしました"); }
+  else{
+    const a = anchorOf(page), t = (B.blocks[a[0]] || ["", ""])[1];
+    s.marks.push({a, t:Date.now(), s:(B.blocks[a[0]][0] === "img" ? "(図のページ)" : t.slice(Math.floor(a[1] * t.length), Math.floor(a[1] * t.length) + 28))});
+    toast("しおりをはさみました");
+  }
+  saveState(); render(false);
+};
+
+// 検索
+$("bFind").onclick = () => { openSheet("pFind"); setTimeout(() => $("q").focus(), 50); };
+let hits = [];
+$("q").addEventListener("keydown", ev => { if(ev.key === "Enter"){ ev.preventDefault(); doFind(); $("q").blur(); } });
+function doFind(){
+  const q = $("q").value.trim(); hits = [];
+  if(!q){ $("hits").innerHTML = ""; return; }
+  B.blocks.forEach(([k, t], i) => { if(k === "img") return; let j = t.indexOf(q); while(j >= 0 && hits.length < 300){ hits.push([i, j]); j = t.indexOf(q, j + q.length); } });
+  $("hits").innerHTML = hits.length ? `<div class="empty" style="padding:8px 2px">${hits.length >= 300 ? "300件以上" : hits.length + "件"}</div>` + hits.map(([i, j], n) => {
+    const t = B.blocks[i][1], a = Math.max(0, j - 18);
+    return `<button class="hit" data-n="${n}">${esc(t.slice(a, j))}<b>${esc(q)}</b>${esc(t.slice(j + q.length, j + q.length + 22))}<span style="color:var(--sub);float:right;font-size:11px">${pageAtX(starts[i]) + 1}ページ〜</span></button>`;
+  }).join("") : '<div class="empty">見つかりませんでした</div>';
+}
+$("hits").addEventListener("click", ev => {
+  const b = ev.target.closest(".hit"); if(!b) return;
+  const [i, j] = hits[+b.dataset.n], q = $("q").value.trim();
+  const el = els[i], tn = el.firstChild;
+  closeSheets(); document.body.classList.remove("menu");
+  if(!tn){ jump(pageAtX(starts[i])); return; }
+  const r = document.createRange(); r.setStart(tn, j); r.setEnd(tn, Math.min(tn.length, j + q.length));
+  $("flow").style.transform = "none";
+  const fr = $("flow").getBoundingClientRect().right, rr = r.getBoundingClientRect();
+  if(window.CSS && CSS.highlights && window.Highlight){ CSS.highlights.set("hit", new Highlight(r)); }
+  jump(pageAtX(fr - rr.right));
+});
+function clearHits(){ if(window.CSS && CSS.highlights) CSS.highlights.delete("hit"); }
+
+// 表示の設定
+$("bAa").onclick = () => { drawAa(); openSheet("pAa"); };
+function drawAa(){
+  $("fsDots").innerHTML = FS.map((_, i) => `<i class="${i === ST.set.fs ? "on" : ""}"></i>`).join("");
+  document.querySelectorAll("#pAa .seg").forEach(g => g.querySelectorAll("button").forEach(b => b.classList.toggle("on", String(ST.set[g.dataset.k]) === b.dataset.v)));
+}
+function changeSet(fn){
+  const a = anchorOf(page); fn(); saveState(); applyTheme(); drawAa();
+  relayout(a);
+}
+$("fsDown").onclick = () => { if(ST.set.fs > 0) changeSet(() => ST.set.fs--); };
+$("fsUp").onclick = () => { if(ST.set.fs < FS.length - 1) changeSet(() => ST.set.fs++); };
+document.querySelectorAll("#pAa .seg").forEach(g => g.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if(!b) return;
+  const k = g.dataset.k, v = (k === "lh" || k === "mg") ? +b.dataset.v : b.dataset.v;
+  changeSet(() => ST.set[k] = v);
+}));
+
+// 画面の大きさが変わったら組み直す(スマホの向き・アドレスバーの出入り)
+let rsz = null, lastWH = [innerWidth, innerHeight];
+window.addEventListener("resize", () => {
+  clearTimeout(rsz);
+  rsz = setTimeout(() => {
+    if(!B || $("reader").classList.contains("hide")) return;
+    if(Math.abs(innerWidth - lastWH[0]) < 2 && Math.abs(innerHeight - lastWH[1]) < 2) return;
+    lastWH = [innerWidth, innerHeight]; relayout(anchorOf(page));
+  }, 250);
+});
+
+$("rev").textContent = REV;
+start();
+</script>
+</body>
+</html>

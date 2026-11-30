@@ -1,0 +1,2 @@
+/* よむ本棚の目録(暗号。合言葉が無いと読めない) */
+window.__SHELF = "bXev9Jvu1wZN/l8j4q7c9w==.nt+sO10kLNy44av4./ax8bGNmx9imy3hUD0zq3uHgdOXN+cEnbiv6cK3069cvX7NSg2EP+B6y1zUVcDog7sF9fGGJP9ZyrwWboj4+eht8ZIdL/HOgPU7m5Bk0aSnWFZlfSE4ufCdVDU5dbjamYxyfF9J+z7wmJfDG8krVTT51VL45FP+2OokSQpPalPAs0LdJTlCXcdwgmQ665HMSWhP+ei76CnrmE3zEN46JMYZLKm+I3wSBJvrExmEFV9xJwNgQm1rJ0kE4xYEBsgbXFlShgFgI61myJ/XqeTDznK2qc5YpUjtwFw95ds5MoL5HVRnJhB0=";
