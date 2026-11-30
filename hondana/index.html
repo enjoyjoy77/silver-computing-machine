@@ -121,6 +121,12 @@ body.menu #status{opacity:0}
 .fsz .dots{flex:1;display:flex;justify-content:space-between;align-items:center;padding:0 4px}
 .fsz .dots i{width:7px;height:7px;border-radius:50%;background:var(--line)}
 .fsz .dots i.on{background:var(--accent);transform:scale(1.5)}
+/* 図・表の拡大(図のページでまん中をタップ) */
+#zoom{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;touch-action:pan-x pan-y;-webkit-overflow-scrolling:touch}
+#zoom img{display:block;max-width:none;margin:auto}
+body.th-black #zoom img{filter:brightness(.85)}
+#zoomBar{position:fixed;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));z-index:31;display:flex;gap:8px}
+#zoomBar button{min-width:48px;height:44px;border-radius:22px;background:rgba(30,30,30,.82);color:#fff;font-size:17px;padding:0 14px}
 #toast{position:fixed;left:50%;bottom:80px;transform:translateX(-50%);background:rgba(30,30,30,.9);color:#fff;font-size:13px;
   padding:8px 14px;border-radius:999px;z-index:20;pointer-events:none;transition:opacity .3s}
 </style>
@@ -138,7 +144,7 @@ body.menu #status{opacity:0}
 </div>
 
 <div id="shelf" class="hide">
-  <header><h1>よむ本棚</h1><span id="rev">rev1</span></header>
+  <header><h1>よむ本棚</h1><span id="rev">rev2</span></header>
   <div id="shelfSort"><button data-s="recent" class="on">最近読んだ順</button><button data-s="title">題名順</button></div>
   <div id="grid"></div>
   <div id="shelfFoot"><button id="forget">この端末の合言葉を消す</button></div>
@@ -192,11 +198,13 @@ body.menu #status{opacity:0}
   </div>
   <div id="busy" class="hide">本をひらいています…</div>
 </div>
+<div id="zoom" class="hide"><img id="zoomImg" alt=""></div>
+<div id="zoomBar" class="hide"><button id="zOut">－</button><button id="zIn">＋</button><button id="zClose">閉じる</button></div>
 <div id="toast" style="opacity:0"></div>
 
 <script>
 "use strict";
-const REV = "rev1";
+const REV = "rev2";
 const LS_PW = "boardgames_pw";          // ボードゲームと同じ合言葉を使う(同じサイトなので2回目から自動)
 const LS_STATE = "hondana_state";
 const FS = [14, 16, 18, 20, 22, 25, 28, 32];
@@ -461,21 +469,55 @@ function endPointer(ev){
   if(ev.type === "pointercancel") return;
   if(document.body.classList.contains("menu")){ document.body.classList.remove("menu"); return; }
   const W = window.innerWidth;
-  if(d.x < W * 0.3) go(page + 1); else if(d.x > W * 0.7) go(page - 1); else openMenu();
+  if(d.x < W * 0.3) go(page + 1); else if(d.x > W * 0.7) go(page - 1);
+  else{
+    const im = figOnPage();
+    if(im){ const r = im.getBoundingClientRect(); if(d.x >= r.left && d.x <= r.right && d.y >= r.top && d.y <= r.bottom){ openZoom(im.src); return; } }
+    openMenu();
+  }
 }
+// 今のページが図(表)のページなら、その画像を返す
+function figOnPage(){
+  const a = anchorOf(page), e = els[a[0]];
+  return e && e.classList.contains("fig") && pageAtX(starts[a[0]]) === page ? e.querySelector("img") : null;
+}
+let zoomK = 1;
+function openZoom(src){
+  const z = $("zoom"), im = $("zoomImg");
+  // 横長の表を縦長の画面で開いたときは、はじめから字が読める大きさにする
+  im.onload = () => { zoomK = (im.naturalWidth > im.naturalHeight && innerHeight > innerWidth) ? 2.25 : 1; sizeZoom(true); };
+  im.src = src;
+  z.classList.remove("hide"); $("zoomBar").classList.remove("hide");
+  if(!ST.zoomTip){ ST.zoomTip = 1; saveState(); toast("＋で大きく。指で動かして読めます"); }
+}
+function sizeZoom(first){
+  const z = $("zoom"), im = $("zoomImg");
+  const fit = Math.min(innerWidth / im.naturalWidth, innerHeight / im.naturalHeight);
+  const cx = (z.scrollLeft + z.clientWidth / 2) / Math.max(1, z.scrollWidth), cy = (z.scrollTop + z.clientHeight / 2) / Math.max(1, z.scrollHeight);
+  im.style.width = Math.round(im.naturalWidth * fit * zoomK) + "px";
+  im.style.marginTop = Math.max(0, (innerHeight - im.naturalHeight * fit * zoomK) / 2) + "px";
+  if(first){ z.scrollLeft = z.scrollWidth; z.scrollTop = 0; }      // 縦書きの本の表は右から読むので、右端から
+  else{ z.scrollLeft = cx * z.scrollWidth - z.clientWidth / 2; z.scrollTop = cy * z.scrollHeight - z.clientHeight / 2; }
+}
+function closeZoom(){ $("zoom").classList.add("hide"); $("zoomBar").classList.add("hide"); $("zoomImg").src = ""; }
+$("zIn").onclick = () => { zoomK = Math.min(6, zoomK * 1.5); sizeZoom(false); };
+$("zOut").onclick = () => { zoomK = Math.max(1, zoomK / 1.5); sizeZoom(false); };
+$("zClose").onclick = closeZoom;
+$("zoomImg").addEventListener("dblclick", () => { zoomK = zoomK > 1.01 ? 1 : 2.25; sizeZoom(false); });
 $("reader").addEventListener("pointerup", endPointer);
 $("reader").addEventListener("pointercancel", endPointer);
 document.addEventListener("keydown", ev => {
   if($("reader").classList.contains("hide") || ev.target.tagName === "INPUT") return;
   if(ev.key === "ArrowLeft" || ev.key === " " || ev.key === "PageDown") { go(page + 1); ev.preventDefault(); }
   else if(ev.key === "ArrowRight" || ev.key === "PageUp") { go(page - 1); ev.preventDefault(); }
+  else if(ev.key === "Escape" && !$("zoom").classList.contains("hide")) closeZoom();
   else if(ev.key === "Escape"){ if(anySheet()) closeSheets(); else document.body.classList.toggle("menu"); }
 });
 function openMenu(){ document.body.classList.add("menu"); }
 
 // ---------- メニュー ----------
 $("bBack").onclick = () => history.back();
-window.addEventListener("popstate", () => { if(!$("reader").classList.contains("hide")){ closeSheets(); clearHits(); B = null; $("flow").innerHTML = ""; openShelf(); } });
+window.addEventListener("popstate", () => { closeZoom(); if(!$("reader").classList.contains("hide")){ closeSheets(); clearHits(); B = null; $("flow").innerHTML = ""; openShelf(); } });
 $("slider").addEventListener("input", () => { const p = +$("slider").value; const ch = chapterAt(p);
   $("pgInfo").textContent = `${p + 1} / ${pages} ページ`; $("chap").textContent = ch.cur != null ? B.blocks[ch.cur][1] : B.title; });
 $("slider").addEventListener("change", () => jump(+$("slider").value));
