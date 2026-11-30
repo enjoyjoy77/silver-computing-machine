@@ -10,13 +10,13 @@
 <title>よむ本棚</title>
 <style>
 :root{
-  --bg:#ffffff; --fg:#1f1f1f; --sub:#777; --bar:#f7f7f7; --line:#ddd; --accent:#1a73c9;
+  --bg:#ffffff; --fg:#1f1f1f; --head:#000; --sub:#777; --bar:#f7f7f7; --line:#ddd; --accent:#1a73c9;
   --mincho:"Hiragino Mincho ProN","Hiragino Mincho Pro","Yu Mincho","YuMincho","BIZ UDPMincho","Noto Serif JP","Noto Serif CJK JP","Source Han Serif JP",serif;
   --gothic:"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic","YuGothic","BIZ UDPGothic","Noto Sans JP","Noto Sans CJK JP",sans-serif;
 }
-body.th-sepia{--bg:#f6efdc;--fg:#3a2f1f;--sub:#8a7a60;--bar:#efe6cf;--line:#d9ccae}
-body.th-green{--bg:#dcebd5;--fg:#1f2d1c;--sub:#5f735a;--bar:#d1e3c8;--line:#b8ceae}
-body.th-black{--bg:#000000;--fg:#cfcfcf;--sub:#888;--bar:#161616;--line:#333;--accent:#6fb1ff}
+body.th-sepia{--bg:#f6efdc;--fg:#3a2f1f;--head:#2a1d0c;--sub:#8a7a60;--bar:#efe6cf;--line:#d9ccae}
+body.th-green{--bg:#dcebd5;--fg:#1f2d1c;--head:#0f1d0c;--sub:#5f735a;--bar:#d1e3c8;--line:#b8ceae}
+body.th-black{--bg:#000000;--fg:#cfcfcf;--head:#fff;--sub:#888;--bar:#161616;--line:#333;--accent:#6fb1ff}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:var(--gothic)}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
@@ -46,6 +46,7 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
   box-shadow:0 2px 6px rgba(0,0,0,.25), inset 4px 0 0 rgba(0,0,0,.12)}
 .cover .t{position:absolute;inset:10% 12%;writing-mode:vertical-rl;font-family:var(--mincho);font-weight:600;
   color:#fff;font-size:15px;line-height:1.35;overflow:hidden;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+.cover .ci{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cover .new{position:absolute;left:6px;bottom:6px;background:#fff;color:#222;font-size:10px;padding:1px 6px;border-radius:3px}
 .pbar{height:3px;background:var(--line);border-radius:2px;margin-top:8px;overflow:hidden}
 .pbar i{display:block;height:100%;background:var(--accent)}
@@ -63,7 +64,10 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;paddin
 #flow p{margin:0;text-indent:1em;line-height:var(--lh)}
 #flow p.li{text-indent:0}
 /* 見出しも本文と同じ行の幅(1行ぶん)に収める。2行ぶんにするとページの境目で切れることがある */
-#flow h3{margin:0;margin-block-start:var(--lh);font-size:1.22em;line-height:var(--lh);font-weight:700}
+/* 本文の中の見出しは、ゴシックの太字で大きめ・前を2行あける・後ろも1行あける(どこが見出しか一目でわかるように) */
+#flow h3{margin:0;margin-block-start:calc(var(--lh) * 2);margin-block-end:var(--lh);font-family:var(--gothic);
+  font-size:1.3em;line-height:var(--lh);font-weight:800;color:var(--head)}
+#flow h3:first-child{margin-block-start:0}
 #flow .fig{height:100%;display:flex;align-items:center;justify-content:center}
 #flow .fig img{max-width:96%;max-height:96%;display:block}
 body.th-black #flow .fig img{filter:brightness(.85)}
@@ -144,7 +148,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 </div>
 
 <div id="shelf" class="hide">
-  <header><h1>よむ本棚</h1><span id="rev">rev2</span></header>
+  <header><h1>よむ本棚</h1><span id="rev">rev3</span></header>
   <div id="shelfSort"><button data-s="recent" class="on">最近読んだ順</button><button data-s="title">題名順</button></div>
   <div id="grid"></div>
   <div id="shelfFoot"><button id="forget">この端末の合言葉を消す</button></div>
@@ -204,7 +208,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 
 <script>
 "use strict";
-const REV = "rev2";
+const REV = "rev3";
 const LS_PW = "boardgames_pw";          // ボードゲームと同じ合言葉を使う(同じサイトなので2回目から自動)
 const LS_STATE = "hondana_state";
 const FS = [14, 16, 18, 20, 22, 25, 28, 32];
@@ -288,7 +292,7 @@ function openShelf(){
   else list.sort((a, b) => ((ST.books[b.id] || {}).t || 0) - ((ST.books[a.id] || {}).t || 0) || a.title.localeCompare(b.title, "ja"));
   $("grid").innerHTML = list.map(b => {
     const s = ST.books[b.id] || {}, pct = s.pct || 0;
-    return `<button class="book" data-id="${b.id}"><div class="cover" style="background:${coverColor(b.title)}"><div class="t">${esc(b.title)}</div>${s.t ? "" : '<span class="new">新着</span>'}</div>
+    return `<button class="book" data-id="${b.id}"><div class="cover" style="background:${coverColor(b.title)}">${b.cover ? `<img class="ci" src="${b.cover}" alt="">` : `<div class="t">${esc(b.title)}</div>`}${s.t ? "" : '<span class="new">新着</span>'}</div>
       <div class="pbar"><i style="width:${pct}%"></i></div><div class="bmeta"><span>${pct}%</span><span>${Math.ceil(b.chars / 600)}分</span></div>
       <div class="btitle">${esc(b.title)}</div></button>`;
   }).join("") || '<div class="empty">本棚に本がありません</div>';
@@ -342,7 +346,7 @@ function relayout(anchor){
   const W = window.innerWidth, H = window.innerHeight;
   const top = 34 + mg * 0.4, bottom = 30 + mg * 0.4;
   const n = Math.max(3, Math.floor((W - mg * 2) / L));
-  PW = n * L;
+  PW = n * L; LW = L;
   const vp = $("vp"), flow = $("flow");
   vp.style.left = Math.round((W - PW) / 2) + "px"; vp.style.width = PW + "px";
   vp.style.top = Math.round(top) + "px"; vp.style.height = Math.round(H - top - bottom) + "px";
@@ -392,10 +396,13 @@ function pageAtX(x){
   while(lo <= hi){ const m = (lo + hi) >> 1; if(pStart[m] <= x + 0.5){ ans = m; lo = m + 1; } else hi = m - 1; }
   return ans;
 }
+// 段落・見出しが始まるページ(要素の箱の右端は行の字より少し手前なので、1行の半分だけ中へ入った所で見る)
+function elPage(i){ return pageAtX(starts[i] + Math.min(Math.max(0, widths[i] - 1), LW / 2)); }
+let LW = 30;
 function pageOf(a){
   const i = Math.min(Math.max(0, a[0] | 0), els.length - 1);
   if(i < 0 || !els.length) return 0;
-  return pageAtX(starts[i] + (a[1] || 0) * widths[i]);
+  return a[1] ? pageAtX(starts[i] + a[1] * widths[i]) : elPage(i);
 }
 function anchorOf(p){
   const x = pStart[p] + 1;
@@ -406,7 +413,7 @@ function anchorOf(p){
 }
 function chapterAt(p){
   let cur = null, next = null;
-  for(const i of heads){ const hp = pageAtX(starts[i]); if(hp <= p) cur = i; else { next = hp; break; } }
+  for(const i of heads){ const hp = elPage(i); if(hp <= p) cur = i; else { next = hp; break; } }
   return {cur, nextPage: next};
 }
 function place(dx){
@@ -539,7 +546,7 @@ function drawToc(){
     if(!heads.length){ body.innerHTML = '<div class="empty">この本には見出しが見つかりませんでした</div>'; return; }
     const cur = chapterAt(page).cur;
     body.innerHTML = `<button class="li2" data-p="0"><span>はじめ</span><span class="pg">1</span></button>` + heads.map(i => {
-      const p = pageAtX(starts[i]);
+      const p = elPage(i);
       return `<button class="li2${i === cur ? " cur" : ""}" data-p="${p}"><span>${esc(B.blocks[i][1])}</span><span class="pg">${p + 1}</span></button>`;
     }).join("");
     const c = body.querySelector(".cur"); if(c) setTimeout(() => c.scrollIntoView({block:"center"}), 0);
@@ -577,7 +584,7 @@ function doFind(){
   B.blocks.forEach(([k, t], i) => { if(k === "img") return; let j = t.indexOf(q); while(j >= 0 && hits.length < 300){ hits.push([i, j]); j = t.indexOf(q, j + q.length); } });
   $("hits").innerHTML = hits.length ? `<div class="empty" style="padding:8px 2px">${hits.length >= 300 ? "300件以上" : hits.length + "件"}</div>` + hits.map(([i, j], n) => {
     const t = B.blocks[i][1], a = Math.max(0, j - 18);
-    return `<button class="hit" data-n="${n}">${esc(t.slice(a, j))}<b>${esc(q)}</b>${esc(t.slice(j + q.length, j + q.length + 22))}<span style="color:var(--sub);float:right;font-size:11px">${pageAtX(starts[i]) + 1}ページ〜</span></button>`;
+    return `<button class="hit" data-n="${n}">${esc(t.slice(a, j))}<b>${esc(q)}</b>${esc(t.slice(j + q.length, j + q.length + 22))}<span style="color:var(--sub);float:right;font-size:11px">${elPage(i) + 1}ページ〜</span></button>`;
   }).join("") : '<div class="empty">見つかりませんでした</div>';
 }
 $("hits").addEventListener("click", ev => {
@@ -585,7 +592,7 @@ $("hits").addEventListener("click", ev => {
   const [i, j] = hits[+b.dataset.n], q = $("q").value.trim();
   const el = els[i], tn = el.firstChild;
   closeSheets(); document.body.classList.remove("menu");
-  if(!tn){ jump(pageAtX(starts[i])); return; }
+  if(!tn){ jump(elPage(i)); return; }
   const r = document.createRange(); r.setStart(tn, j); r.setEnd(tn, Math.min(tn.length, j + q.length));
   $("flow").style.transform = "none";
   const fr = $("flow").getBoundingClientRect().right, rr = r.getBoundingClientRect();
