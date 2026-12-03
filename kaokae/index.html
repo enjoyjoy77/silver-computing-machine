@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>小さい顔かえAI</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font-family: sans-serif; text-align: center; }
+  #out { max-width: 100vw; max-height: 85vh; display: block; margin: 0 auto; }
+  #info { padding: 6px; font-size: 14px; }
+  button { font-size: 18px; padding: 10px 24px; margin: 10px; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
+</head>
+<body>
+<div id="info">準備中…</div>
+<form id="gate" hidden>
+  <input id="pw" type="password" placeholder="合言葉" autocomplete="current-password" style="font-size:18px;padding:10px">
+  <button type="submit">ひらく</button>
+  <div id="err"></div>
+</form>
+<button id="go" hidden>カメラをつける</button>
+<canvas id="out"></canvas>
+<video id="cam" playsinline muted hidden></video>
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const SIZE = 256;
+// 学習のときの顔の並べ方(GPENのテンプレート)。左目・右目・鼻・口の左・口の右(画面上の左右)
+const TEMPLATE = [[0.31556875, 0.4615741], [0.68262291, 0.4615741], [0.50009375, 0.6405054],
+                  [0.34947187, 0.8246919], [0.65343645, 0.8246919]].map(p => [p[0] * SIZE, p[1] * SIZE]);
+const MAX_FACES = 1;
+// スマホ(画面がせまい)は結果だけを大きく出す。?solo=1 でPCでも同じ見え方
+const SOLO = Math.min(innerWidth, innerHeight) < 600 || new URLSearchParams(location.search).has("solo");
+const info = document.getElementById("info");
+const params = new URLSearchParams(location.search);
+const TEST = params.get("test");  // ?test=test.jpg で写真1枚を試す(確認用)
+const say = s => { info.textContent = s; };
+window.__log = [];
+
+// ---- 合言葉(公開版だけ) ----
+// 公開版は make_phone.py がこの行を true に書きかえ、AIのファイルを暗号にした student.bin を置く。
+// 合言葉はボードゲームと共通(同じ保存場所 boardgames_pw)
+const LOCKED = true;
+const LS_KEY = "boardgames_pw";
+let modelBytes = null;  // 合言葉でほどいたAIのファイル
+async function decryptModel(pw, buf) {
+  const u = new Uint8Array(buf), salt = u.slice(0, 16), iv = u.slice(16, 28), ct = u.slice(28);
+  const kb = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" },
+    kb, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, ct));
+}
+async function unlockModel() {
+  say("AIのファイルを読み込み中…(20MB・初回だけ時間がかかる)");
+  const buf = await (await fetch("student.bin")).arrayBuffer();
+  let pw = null;
+  try { pw = localStorage.getItem(LS_KEY); } catch (e) {}
+  if (pw) { try { modelBytes = await decryptModel(pw, buf); return; } catch (e) {} }
+  const gate = document.getElementById("gate"), $pw = document.getElementById("pw"), $err = document.getElementById("err");
+  gate.hidden = false;
+  say("合言葉を入れてください");
+  await new Promise(done => {
+    gate.onsubmit = async ev => {
+      ev.preventDefault();
+      $err.textContent = "確認しています…";
+      try {
+        modelBytes = await decryptModel($pw.value, buf);
+        try { localStorage.setItem(LS_KEY, $pw.value); } catch (e) {}
+        gate.hidden = true;
+        done();
+      } catch (e) { $err.textContent = "合言葉が違います"; }
+    };
+  });
+}
+const modelSrc = () => LOCKED ? modelBytes.slice() : "student.onnx";
+
+// ---- 準備 ----
+let session, backend;
+async function loadAI() {
+  // ?ep=wasm でGPUを使わずCPUで計算(GPUの計算違いを疑うとき用)
+  const eps = params.get("ep") ? [params.get("ep")] : ["webgpu", "wasm"];
+  for (const ep of eps) {
+    try {
+      session = await ort.InferenceSession.create(modelSrc(), { executionProviders: [ep] });
+      backend = ep;
+      return;
+    } catch (e) { window.__log.push(ep + " だめ: " + e); }
+  }
+  throw new Error("AIを読み込めませんでした");
+}
+
+// GPUの計算が正しいか、CPUの答えと合わせる(本人のChromeでGPUだけ狂ったことがある)
+let gpuCheck = "-", cpuSession = null, liveDiff = "-", nRun = 0;
+// カメラの顔でも、ときどきCPUの答えと比べる
+async function liveCheck(x, y) {
+  if (backend !== "webgpu" || !cpuSession || nRun++ % 90 !== 5) return;
+  const a = (await cpuSession.run({ face: new ort.Tensor("float32", x.slice(), [1, 3, SIZE, SIZE]) })).out.data;
+  let d = 0, s = 0;
+  for (let i = 0; i < a.length; i++) { d = Math.max(d, Math.abs(a[i] - y[i])); s += Math.abs(a[i] - x[i]); }
+  liveDiff = `GPUとCPUのずれ ${d.toFixed(3)}・CPUなら変化 ${(s / a.length * 255).toFixed(1)}`;
+}
+async function checkGPU() {
+  if (backend !== "webgpu") return;
+  const n = 3 * SIZE * SIZE, x = new Float32Array(n);
+  for (let i = 0; i < n; i++) x[i] = 0.5 + 0.4 * Math.sin(i * 0.37) * Math.cos(i * 0.011);
+  const t = () => new ort.Tensor("float32", x, [1, 3, SIZE, SIZE]);
+  const cpu = cpuSession = await ort.InferenceSession.create(modelSrc(), { executionProviders: ["wasm"] });
+  const a = (await cpu.run({ face: t() })).out.data, b = (await session.run({ face: t() })).out.data;
+  let d = 0;
+  for (let i = 0; i < n; i++) d = Math.max(d, Math.abs(a[i] - b[i]));
+  window.__gpuDiff = d;
+  if (d > 0.02) { gpuCheck = "GPUの答えがずれた→CPUに切替"; session = cpu; backend = "wasm"; }
+  else gpuCheck = "GPU OK";
+}
+async function loadFinder() {
+  const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  return FaceLandmarker.createFromOptions(files, {
+    baseOptions: {
+      modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+      delegate: "GPU" },
+    runningMode: "VIDEO", numFaces: MAX_FACES });
+}
+
+// ---- 顔の5点(MediaPipeの478点から) ----
+function fivePoints(lm, w, h) {
+  const P = i => [lm[i].x * w, lm[i].y * h];
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  let e1 = mid(P(33), P(133)), e2 = mid(P(362), P(263));
+  let m1 = P(61), m2 = P(291);
+  if (e1[0] > e2[0]) [e1, e2] = [e2, e1];
+  if (m1[0] > m2[0]) [m1, m2] = [m2, m1];
+  return [e1, e2, P(4), m1, m2];
+}
+
+// 5点 → テンプレート への「回転+拡大+移動」(最小二乗)
+function similarity(src, dst) {
+  const n = src.length;
+  let sx = 0, sy = 0, dx = 0, dy = 0;
+  for (let i = 0; i < n; i++) { sx += src[i][0]; sy += src[i][1]; dx += dst[i][0]; dy += dst[i][1]; }
+  sx /= n; sy /= n; dx /= n; dy /= n;
+  let num1 = 0, num2 = 0, den = 0;
+  for (let i = 0; i < n; i++) {
+    const x = src[i][0] - sx, y = src[i][1] - sy, u = dst[i][0] - dx, v = dst[i][1] - dy;
+    num1 += x * u + y * v; num2 += x * v - y * u; den += x * x + y * y;
+  }
+  const a = num1 / den, b = num2 / den;
+  return { a, b, tx: dx - (a * sx - b * sy), ty: dy - (b * sx + a * sy) };
+}
+
+// ---- 差し替えのふち(やわらかい楕円) ----
+const MASK = new Float32Array(SIZE * SIZE);
+for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+  const d = Math.hypot((x - SIZE / 2) / (SIZE * 0.36), (y - SIZE * 0.56) / (SIZE * 0.44));
+  const t = Math.min(Math.max((1.1 - d) / 0.25, 0), 1);
+  MASK[y * SIZE + x] = t * t * (3 - 2 * t);
+}
+
+const crop = new OffscreenCanvas(SIZE, SIZE), cctx = crop.getContext("2d", { willReadFrequently: true });
+const res = new OffscreenCanvas(SIZE, SIZE), rctx = res.getContext("2d");
+// 裏(out)で1コマを組み立ててから、画面(view)へ一度に写す。
+// 画面に直接描くと、AIの計算待ちの間に「顔を貼る前の絵」が表示され、貼った顔が一度も見えなかった(2026-12-04)
+const out = document.createElement("canvas"), octx = out.getContext("2d");
+const view = document.getElementById("out"), vctx = view.getContext("2d");
+const input = new Float32Array(3 * SIZE * SIZE);
+const resImg = new ImageData(SIZE, SIZE);
+
+async function swapFace(src, five, ox) {
+  const M = similarity(five, TEMPLATE);
+  cctx.setTransform(M.a, M.b, -M.b, M.a, M.tx, M.ty);
+  cctx.drawImage(src, 0, 0);
+  cctx.setTransform(1, 0, 0, 1, 0, 0);
+  const px = cctx.getImageData(0, 0, SIZE, SIZE).data;
+  const N = SIZE * SIZE;
+  for (let i = 0; i < N; i++) {
+    input[i] = px[i * 4] / 255; input[N + i] = px[i * 4 + 1] / 255; input[2 * N + i] = px[i * 4 + 2] / 255;
+  }
+  const t0 = performance.now();
+  const r = await session.run({ face: new ort.Tensor("float32", input, [1, 3, SIZE, SIZE]) });
+  const ms = performance.now() - t0;
+  const y = r.out.data, d = resImg.data;
+  { let s = 0; for (let i = 0; i < y.length; i++) s += Math.abs(y[i] - input[i]); window.__diff = s / y.length; window.__in = input.slice(); window.__out = y.slice(); }
+  await liveCheck(input, y);
+  for (let i = 0; i < N; i++) {
+    d[i * 4] = y[i] * 255; d[i * 4 + 1] = y[N + i] * 255; d[i * 4 + 2] = y[2 * N + i] * 255;
+    d[i * 4 + 3] = MASK[i] * 255;
+  }
+  rctx.putImageData(resImg, 0, 0);
+  // 元の場所へ戻す(逆の変換)
+  const det = M.a * M.a + M.b * M.b, ia = M.a / det, ib = -M.b / det;
+  const itx = -(ia * M.tx - ib * M.ty), ity = -(ib * M.tx + ia * M.ty);
+  octx.setTransform(ia, ib, -ib, ia, itx + ox, ity);
+  octx.drawImage(res, 0, 0);
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  return ms;
+}
+
+// ---- 動かす ----
+let camName = "-";
+let finder, fps = 0, tLast = performance.now(), ts = 0;
+// 左=元の映像 / 右=顔を変えた映像(PCで見比べる用)
+async function frame(src, w, h) {
+  octx.drawImage(src, 0, 0, w, h);
+  if (!SOLO) octx.drawImage(src, w, 0, w, h);
+  const t0 = performance.now();
+  ts = Math.max(ts + 1, performance.now());
+  const found = finder.detectForVideo(src, ts);
+  const findMs = performance.now() - t0;
+  let aiMs = 0;
+  const fives = [];
+  for (const lm of found.faceLandmarks) {
+    const f = fivePoints(lm, w, h);
+    fives.push(f);
+    aiMs += await swapFace(src, f, SOLO ? 0 : w);
+  }
+  const now = performance.now();
+  fps = 0.9 * fps + 0.1 * 1000 / Math.max(now - tLast, 1);
+  tLast = now;
+  say(`${SOLO ? "" : "左: 元 / 右: 顔かえ ・ "}${fps.toFixed(0)} コマ/秒 ・ 顔さがし ${findMs.toFixed(0)}ms ・ AI ${aiMs.toFixed(0)}ms (${backend}・${gpuCheck}) ・ 顔 ${found.faceLandmarks.length} ・ カメラ: ${camName} ・ 変化 ${((window.__diff || 0) * 255).toFixed(1)}(写真で約11) ・ ${liveDiff}`);
+  if (view.width !== out.width || view.height !== out.height) { view.width = out.width; view.height = out.height; }
+  vctx.drawImage(out, 0, 0);
+  window.__frame = { w, h, fives, diff: window.__diff };
+  return { fives, findMs, aiMs };
+}
+
+async function main() {
+  if (LOCKED) await unlockModel();
+  say("AIと顔さがし役を読み込み中…(初回は少しかかる)");
+  [finder] = await Promise.all([loadFinder(), loadAI()]);
+  say("GPUの計算を確かめ中…");
+  await checkGPU();
+  if (TEST) {
+    const img = new Image();
+    img.src = TEST;
+    await img.decode();
+    out.width = img.naturalWidth * (SOLO ? 1 : 2); out.height = img.naturalHeight;
+    let r;
+    for (let k = 0; k < 5; k++) r = await frame(img, img.naturalWidth, img.naturalHeight);
+    window.__result = { backend, ...r };
+    return;
+  }
+  say("準備できた(" + gpuCheck + ")。ボタンを押してカメラをつけてね。");
+  const go = document.getElementById("go");
+  go.hidden = false;
+  go.onclick = async () => {
+    go.hidden = true;
+    const video = document.getElementById("cam");
+    if (params.get("video")) {  // ?video=test.webm でカメラの代わりに動画(確認用)
+      video.src = params.get("video");
+      video.loop = true;
+    } else try {
+      video.srcObject = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) {
+      say("カメラをつけられませんでした。ほかのアプリがカメラを使っていないか、許可を確かめてください。");
+      return;
+    }
+    await video.play();
+    if (video.srcObject) camName = video.srcObject.getVideoTracks()[0].label || "?";
+    out.width = video.videoWidth * (SOLO ? 1 : 2); out.height = video.videoHeight;
+    if (SOLO && !params.get("video")) view.style.transform = "scaleX(-1)";  // 自撮りは鏡うつしで見せる
+    const loop = async () => {
+      await frame(video, video.videoWidth, video.videoHeight);
+      requestAnimationFrame(loop);
+    };
+    loop();
+  };
+}
+main().catch(e => { say("[失敗] " + e.message + " — この画面をClaudeに送ってください"); window.__log.push(String(e)); });
+</script>
+</body>
+</html>
