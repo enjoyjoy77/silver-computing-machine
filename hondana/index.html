@@ -156,7 +156,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 </div>
 
 <div id="shelf" class="hide">
-  <header><h1>よむ本棚</h1><span id="rev">rev4</span></header>
+  <header><h1>よむ本棚</h1><span id="rev">rev5</span></header>
   <div id="shelfSort"><button data-s="recent" class="on">最近読んだ順</button><button data-s="title">題名順</button></div>
   <div id="grid"></div>
   <div id="shelfFoot"><button id="forget">この端末の合言葉を消す</button></div>
@@ -223,7 +223,7 @@ body.th-black #zoom img{filter:brightness(.85)}
 
 <script>
 "use strict";
-const REV = "rev4";
+const REV = "rev5";
 const LS_PW = "boardgames_pw";          // ボードゲームと同じ合言葉を使う(同じサイトなので2回目から自動)
 const LS_STATE = "hondana_state";
 const FS = [14, 16, 18, 20, 22, 25, 28, 32];
@@ -324,7 +324,7 @@ async function openBook(id){
   try{
     if(!(window.__BOOK && window.__BOOK[id])) await loadScript("data/b_" + id + ".js");
     const book = await unseal(KEY, window.__BOOK[id]);
-    B = {id, title:book.title, blocks:book.blocks};
+    B = {id, title:book.title, blocks:book.blocks, audio:book.audio || null}; dropPacks();
   }catch(e){
     $("busy").textContent = "この本を開けませんでした。ページを読みこみ直してください(だめならAIに伝えてください)"; return;
   }
@@ -650,7 +650,7 @@ window.addEventListener("resize", () => {
 // ---------- 読み上げ(Kindleの読み上げにならう) ----------
 // 声は2通り: スマホ・PCに入っている声(speechSynthesis) / PCの「声のサーバー」(スズカ等。D:\VoiceChanger\yomiage を起動しているときだけ)
 const VSERVER = "http://127.0.0.1:18731";
-const SPK = {playing:false, auto:false, list:null, i:0, ci:0, t0:0, utt:null, audio:null, cache:new Map(), ctl:null,
+const SPK = {playing:false, auto:false, list:null, packs:new Map(), i:0, ci:0, t0:0, utt:null, audio:null, cache:new Map(), ctl:null,
   nav:0, seq:0, timer:null, wake:null, client:Math.random().toString(36).slice(2), server:[]};
 const RATES = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5, 1.75, 2];
 function sentences(){
@@ -698,7 +698,7 @@ function follow(){
   const s = sentences()[SPK.i];
   if(s && !down){
     let ci = SPK.ci;
-    if(SPK.audio && (ST.set.voice || "").startsWith("s:") && SPK.audio.duration) ci = Math.floor(SPK.audio.currentTime / SPK.audio.duration * (s.en - s.st));
+    if(SPK.audio && usesAudio() && SPK.audio.duration) ci = Math.floor(SPK.audio.currentTime / SPK.audio.duration * (s.en - s.st));
     else ci = Math.max(ci, Math.floor((performance.now() - SPK.t0) / 1000 * 7 * ST.set.vrate * 0.8));   // 字の位置が来ない声のための見積もり
     const r = rangeAt(s, s.st + Math.min(ci, s.en - s.st - 1), s.st + Math.min(ci + 1, s.en - s.st));
     const q = r && r.getClientRects()[0];
@@ -714,7 +714,8 @@ function speakAt(i){
   const L = sentences();
   if(i >= L.length){ stopSpeak(); toast("最後まで読みました"); return; }
   SPK.i = i; SPK.ci = 0; SPK.t0 = performance.now(); markSentence();
-  if((ST.set.voice || "").startsWith("s:")) playServer(i); else playBrowser(i);
+  const v = ST.set.voice || "";
+  if(v === "a:" && B && B.audio) playPack(i); else if(v.startsWith("s:")) playServer(i); else playBrowser(i);
 }
 function jaVoices(){ return window.speechSynthesis ? speechSynthesis.getVoices().filter(v => /^ja/i.test(v.lang)) : []; }
 function playBrowser(i){
@@ -758,6 +759,42 @@ async function playServer(i){
   a.onended = () => { if(SPK.playing && my === SPK.seq) speakAt(i + 1); };
   a.play().catch(() => { toast("音を出せませんでした。もう一度 ▶ を押してください"); pauseSpeak(); });
 }
+// この本の声(make_audio.py で先に作って、本と一緒に暗号で置いた声。スマホでも声のサーバーなしで流れる)
+// data_<本>_<番号>.bin = iv(12) + AES-GCM( "HAUD" + 文の数 + 各mp3の長さ + mp3を並べたもの )。per 文ずつ
+function usesAudio(){ const v = ST.set.voice || ""; return v.startsWith("s:") || (v === "a:" && !!(B && B.audio)); }
+function dropPacks(){ SPK.packs.forEach(p => p.then(us => us.forEach(u => URL.revokeObjectURL(u))).catch(() => {})); SPK.packs.clear(); }
+function loadPack(n){
+  const A = B.audio; if(n < 0 || n >= A.packs.length) return null;
+  if(SPK.packs.has(n)) return SPK.packs.get(n);
+  const p = fetch("data/" + A.packs[n]).then(r => { if(!r.ok) throw new Error("pack " + r.status); return r.arrayBuffer(); })
+    .then(buf => crypto.subtle.decrypt({name:"AES-GCM", iv:new Uint8Array(buf, 0, 12)}, KEY, new Uint8Array(buf, 12)))
+    .then(plain => {
+      const d = new DataView(plain), cnt = d.getUint32(4, true), urls = [];
+      let off = 8 + 4 * cnt;
+      for(let k = 0; k < cnt; k++){ const len = d.getUint32(8 + 4 * k, true); urls.push(URL.createObjectURL(new Blob([plain.slice(off, off + len)], {type:"audio/mpeg"}))); off += len; }
+      return urls;
+    });
+  p.catch(() => SPK.packs.delete(n));
+  SPK.packs.set(n, p);
+  SPK.packs.forEach((q, k) => { if(Math.abs(k - n) > 2){ q.then(us => us.forEach(u => URL.revokeObjectURL(u))).catch(() => {}); SPK.packs.delete(k); } });
+  return p;
+}
+async function playPack(i){
+  const my = ++SPK.seq, per = B.audio.per, n = Math.floor(i / per);
+  let url;
+  try{ url = (await loadPack(n))[i % per]; if(!url) throw new Error("no sentence"); }
+  catch(e){
+    if(!SPK.playing || my !== SPK.seq) return;
+    toast("この本の声を読みこめませんでした。ふつうの声で読みます");
+    ST.set.voice = ""; saveState(); fillVoices(); playBrowser(i); return;
+  }
+  if(i % per >= per - 20) loadPack(n + 1);          // 次のまとまりを先に読む
+  if(!SPK.playing || my !== SPK.seq) return;
+  const a = SPK.audio || (SPK.audio = new Audio());
+  a.src = url; a.playbackRate = ST.set.vrate;
+  a.onended = () => { if(SPK.playing && my === SPK.seq) speakAt(i + 1); };
+  a.play().catch(() => { toast("音を出せませんでした。もう一度 ▶ を押してください"); pauseSpeak(); });
+}
 function resetFetch(){
   if(SPK.ctl) SPK.ctl.abort();
   SPK.ctl = new AbortController(); SPK.nav++;
@@ -788,7 +825,7 @@ function stopSpeak(){
 }
 function fillVoices(){
   const sel = $("pVoice"), cur = ST.set.voice || "";
-  const opts = [['', 'ふつうの声']].concat(jaVoices().map(v => ["b:" + v.name, v.name.replace(/Microsoft |Google |\(.*?\)|日本語|Japanese/g, "").trim() || v.name]))
+  const opts = [['', 'ふつうの声']].concat(B && B.audio ? [["a:", "この本の声: " + B.audio.name]] : []).concat(jaVoices().map(v => ["b:" + v.name, v.name.replace(/Microsoft |Google |\(.*?\)|日本語|Japanese/g, "").trim() || v.name]))
     .concat(SPK.server.map(v => ["s:" + v.id, "PC: " + v.name]));
   sel.innerHTML = opts.map(([v, n]) => `<option value="${esc(v)}">${esc(n)}</option>`).join("");
   sel.value = opts.some(o => o[0] === cur) ? cur : "";
@@ -807,11 +844,11 @@ if(window.speechSynthesis) speechSynthesis.addEventListener("voiceschanged", fil
 $("bVoice").onclick = () => { if(ST.set.vrate == null) ST.set.vrate = 1; fillVoices(); loadServerVoices(); startSpeak(); };
 $("pPlay").onclick = () => { if(SPK.playing) pauseSpeak(); else startSpeak(SPK.i); };
 $("pClose").onclick = stopSpeak;
-$("pVoice").onchange = () => { ST.set.voice = $("pVoice").value; saveState(); if(SPK.playing){ silence(); resetFetch(); speakAt(SPK.i); } };
+$("pVoice").onchange = () => { ST.set.voice = $("pVoice").value; saveState(); if(ST.set.voice === "a:" && B && B.audio) toast(B.audio.credit); if(SPK.playing){ silence(); resetFetch(); speakAt(SPK.i); } };
 function setRate(d){
   const k = Math.max(0, Math.min(RATES.length - 1, RATES.indexOf(ST.set.vrate) + d));
   ST.set.vrate = RATES[k] || 1; saveState(); $("pRate").textContent = "×" + ST.set.vrate;
-  if(SPK.audio && (ST.set.voice || "").startsWith("s:")) SPK.audio.playbackRate = ST.set.vrate;
+  if(SPK.audio && usesAudio()) SPK.audio.playbackRate = ST.set.vrate;
   else if(SPK.playing && SPK.utt){ silence(); speakAt(SPK.i); }    // ふつうの声は読み直さないと速さが変わらない
 }
 $("pSlow").onclick = () => setRate(-1);
