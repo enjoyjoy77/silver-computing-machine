@@ -28,13 +28,15 @@
   <button id="flip">外カメラへ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><br>
   <button id="skin"></button>
   <button id="mouth"></button>
+  <button id="eyes"></button>
+  <button id="hand"></button>
 </div>
 <div id="saved" hidden>
   <button id="save">保存する</button><button id="drop">すてる</button>
 </div>
 <video id="cam" playsinline muted hidden></video>
 <script type="module">
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
 const SIZE = 256;
 // 学習のときの顔の並べ方(GPENのテンプレート)。左目・右目・鼻・口の左・口の右(画面上の左右)
@@ -208,18 +210,47 @@ function colorShift(x, y) {
 // 本人「張り付いたお面みたい」(2026-12-04)。数字で見ると、口の開きは先生(DLC)の時点で元の約7割しか写らず、
 // 生徒はそれをそのまま覚えていた(生徒は先生の95%)。学習では直らないので、DLCの「口マスク」と同じく、
 // 唇のまわりだけ元の映像を通す。歯・舌・口の形がそのまま出る。選んだ方を覚えておく
-const MOUTH_KEY = "kaokae_mouth";
-let OWNMOUTH = localStorage.getItem(MOUTH_KEY) !== "ai";
-const mouthBtn = document.getElementById("mouth");
-function showMouth() { mouthBtn.textContent = OWNMOUTH ? "口: 自分の口(よく動く)" : "口: AIの口"; }
-showMouth();
-mouthBtn.onclick = () => {
-  OWNMOUTH = !OWNMOUTH;
-  localStorage.setItem(MOUTH_KEY, OWNMOUTH ? "jibun" : "ai");
-  showMouth();
-};
-// 唇の外まわり(MediaPipeの点の番号)
+// 本人「それもオンオフできるように。目の感じや、頬を触ったら反映されるようにできない?」(2026-12-04)
+// → 口・目・手をそれぞれボタンで切り替える。選んだ方を覚えておく
+function makeToggle(id, key, onLabel, offLabel, defOn, onChange) {
+  const btn = document.getElementById(id), st = { on: defOn };
+  const saved = localStorage.getItem(key);
+  if (saved) st.on = saved === "on";
+  const show = () => { btn.textContent = st.on ? onLabel : offLabel; };
+  show();
+  btn.onclick = () => { st.on = !st.on; localStorage.setItem(key, st.on ? "on" : "off"); show(); if (onChange) onChange(st.on); };
+  return st;
+}
+const OWNMOUTH = makeToggle("mouth", "kaokae_mouth2", "口: 自分の口(よく動く)", "口: AIの口", true);
+// 目は顔の印象を一番決めるので、自分の目にすると自分の顔に寄って見える。最初は切っておく
+const OWNEYES = makeToggle("eyes", "kaokae_eyes", "目: 自分の目(まばたき・視線)", "目: AIの目", false);
+// 手: 顔の前の手(頬を触る指など)を、AIの顔の上に出す。手さがしのぶん重いので最初は切っておく
+const HANDS = makeToggle("hand", "kaokae_hand", "手: 顔の前に出す", "手: 出さない(軽い)", false, on => { if (on) loadHands(); });
+// 唇の外まわり・目のまわり(MediaPipeの点の番号)
 const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
+const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
+const EYE_R = [362, 382, 381, 380, 374, 373, 390, 249, 263, 466, 388, 387, 386, 385, 384, 398];
+
+// ---- 手さがし(ボタンを押したときだけ読みこむ) ----
+let handFinder = null, handLoading = false;
+async function loadHands() {
+  if (handFinder || handLoading) return;
+  handLoading = true;
+  try {
+    const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    handFinder = await HandLandmarker.createFromOptions(files, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+        delegate: "GPU" },
+      runningMode: "VIDEO", numHands: 2 });
+  } catch (e) { say("手さがしを読みこめませんでした: " + e.message); }
+  handLoading = false;
+}
+if (HANDS.on) loadHands();
+// 手の骨(点の番号のつながり)。この線の太さぶん+手のひらを「手」とみなす
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+               [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]];
+const PALM = [0, 1, 5, 9, 13, 17];
 
 const crop = new OffscreenCanvas(SIZE, SIZE), cctx = crop.getContext("2d", { willReadFrequently: true });
 const res = new OffscreenCanvas(SIZE, SIZE), rctx = res.getContext("2d");
@@ -232,15 +263,16 @@ const resImg = new ImageData(SIZE, SIZE);
 
 // 唇を囲むやわらかい楕円の中だけ、元の映像に戻す(顔をそろえた256の画面の上で)。
 // 肌の色を「AIのまま」にしているときは、元の口まわりもAIの肌の色へ寄せる(口だけ色が浮かないように)
-function mixMouth(lm, w, h, M, d, sh) {
+// 目も同じ(目のまわりは まぶたも入るよう縦に広め)
+function mixArea(idx, kx, ky, lm, w, h, M, d, sh) {
   let cx = 0, cy = 0, x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-  for (const k of LIPS) {
+  for (const k of idx) {
     const px = lm[k].x * w, py = lm[k].y * h;
     const u = M.a * px - M.b * py + M.tx, v = M.b * px + M.a * py + M.ty;
     cx += u; cy += v; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v);
   }
-  cx /= LIPS.length; cy /= LIPS.length;
-  const rx = (x1 - x0) / 2 * 1.15 + 4, ry = (y1 - y0) / 2 * 1.3 + 4;
+  cx /= idx.length; cy /= idx.length;
+  const rx = (x1 - x0) / 2 * kx + 4, ry = (y1 - y0) / 2 * ky + 4;
   const N = SIZE * SIZE, k0 = [shift[0] - sh[0], shift[1] - sh[1], shift[2] - sh[2]];
   const ya = Math.max(0, Math.floor(cy - ry * 1.3)), yb = Math.min(SIZE - 1, Math.ceil(cy + ry * 1.3));
   const xa = Math.max(0, Math.floor(cx - rx * 1.3)), xb = Math.min(SIZE - 1, Math.ceil(cx + rx * 1.3));
@@ -257,7 +289,53 @@ function mixMouth(lm, w, h, M, d, sh) {
   }
 }
 
-async function swapFace(src, five, ox, lm, w, h) {
+// 手の骨の線(太さは手の大きさに合わせる)と手のひらの中を、元の映像に戻す。手は本物なので色はさわらない
+function mixHands(hands, w, h, M, d) {
+  const N = SIZE * SIZE;
+  for (const hl of hands) {
+    const P = hl.map(p => { const px = p.x * w, py = p.y * h; return [M.a * px - M.b * py + M.tx, M.b * px + M.a * py + M.ty]; });
+    const r = Math.hypot(P[9][0] - P[0][0], P[9][1] - P[0][1]) * 0.2 + 2;  // 指の太さの半分くらい
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+    for (const p of P) { x0 = Math.min(x0, p[0]); x1 = Math.max(x1, p[0]); y0 = Math.min(y0, p[1]); y1 = Math.max(y1, p[1]); }
+    const xa = Math.max(0, Math.floor(x0 - r * 1.5)), xb = Math.min(SIZE - 1, Math.ceil(x1 + r * 1.5));
+    const ya = Math.max(0, Math.floor(y0 - r * 1.5)), yb = Math.min(SIZE - 1, Math.ceil(y1 + r * 1.5));
+    if (xa > xb || ya > yb) continue;  // 顔の画面の外の手
+    // 速さのため、骨1本ずつ そのまわりだけ重みを書く(全部の骨×全部の点だと iPhone で十数ms かかる)
+    for (let y = ya; y <= yb; y++) HW.fill(0, y * SIZE + xa, y * SIZE + xb + 1);
+    const R = r * 1.4;
+    for (const [a, b] of BONES) {
+      const ax = P[a][0], ay = P[a][1], bx = P[b][0] - ax, by = P[b][1] - ay, bb = bx * bx + by * by + 1e-6;
+      const qa = Math.max(ya, Math.floor(Math.min(ay, ay + by) - R)), qb = Math.min(yb, Math.ceil(Math.max(ay, ay + by) + R));
+      const pa = Math.max(xa, Math.floor(Math.min(ax, ax + bx) - R)), pb = Math.min(xb, Math.ceil(Math.max(ax, ax + bx) + R));
+      for (let y = qa; y <= qb; y++) for (let x = pa; x <= pb; x++) {
+        const s = Math.min(Math.max(((x - ax) * bx + (y - ay) * by) / bb, 0), 1);
+        const t = (R - Math.hypot(x - ax - s * bx, y - ay - s * by)) / (r * 0.6);
+        const i = y * SIZE + x;
+        if (t > HW[i]) HW[i] = t > 1 ? 1 : t;
+      }
+    }
+    const palm = PALM.map(k => P[k]);
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) if (inPoly(palm, x, y)) HW[y * SIZE + x] = 1;
+    for (let y = ya; y <= yb; y++) for (let x = xa; x <= xb; x++) {
+      const i = y * SIZE + x;
+      let t = HW[i];
+      if (t <= 0) continue;
+      t = t * t * (3 - 2 * t);
+      for (let c = 0; c < 3; c++) d[i * 4 + c] = d[i * 4 + c] * (1 - t) + input[c * N + i] * 255 * t;
+    }
+  }
+}
+const HW = new Float32Array(SIZE * SIZE);  // 手の重み(使い回し)
+function inPoly(poly, x, y) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+async function swapFace(src, five, ox, lm, w, h, hands) {
   const M = similarity(five, TEMPLATE);
   cctx.setTransform(M.a, M.b, -M.b, M.a, M.tx, M.ty);
   cctx.drawImage(src, 0, 0);
@@ -280,7 +358,9 @@ async function swapFace(src, five, ox, lm, w, h) {
     d[i * 4] = (y[i] + sh[0]) * 255; d[i * 4 + 1] = (y[N + i] + sh[1]) * 255; d[i * 4 + 2] = (y[2 * N + i] + sh[2]) * 255;
     d[i * 4 + 3] = MASK[i] * 255;
   }
-  if (OWNMOUTH && lm) mixMouth(lm, w, h, M, d, sh);
+  if (lm && OWNMOUTH.on) mixArea(LIPS, 1.15, 1.3, lm, w, h, M, d, sh);
+  if (lm && OWNEYES.on) { mixArea(EYE_L, 1.2, 1.9, lm, w, h, M, d, sh); mixArea(EYE_R, 1.2, 1.9, lm, w, h, M, d, sh); }
+  if (hands && hands.length) mixHands(hands, w, h, M, d);
   rctx.putImageData(resImg, 0, 0);
   // 元の場所へ戻す(逆の変換)
   const det = M.a * M.a + M.b * M.b, ia = M.a / det, ib = -M.b / det;
@@ -302,17 +382,23 @@ async function frame(src, w, h) {
   ts = Math.max(ts + 1, performance.now());
   const found = finder.detectForVideo(src, ts);
   const findMs = performance.now() - t0;
+  let hands = null, handMs = 0;
+  if (HANDS.on && handFinder && found.faceLandmarks.length) {
+    const t1 = performance.now();
+    hands = handFinder.detectForVideo(src, ts).landmarks;
+    handMs = performance.now() - t1;
+  }
   let aiMs = 0;
   const fives = [];
   for (const lm of found.faceLandmarks) {
     const f = fivePoints(lm, w, h);
     fives.push(f);
-    aiMs += await swapFace(src, f, SOLO ? 0 : w, lm, w, h);
+    aiMs += await swapFace(src, f, SOLO ? 0 : w, lm, w, h, hands);
   }
   const now = performance.now();
   fps = 0.9 * fps + 0.1 * 1000 / Math.max(now - tLast, 1);
   tLast = now;
-  say(`${SOLO ? "" : "左: 元 / 右: 顔かえ ・ "}${fps.toFixed(0)} コマ/秒 ・ 顔さがし ${findMs.toFixed(0)}ms ・ AI ${aiMs.toFixed(0)}ms (${backend}・${gpuCheck}) ・ 顔 ${found.faceLandmarks.length} ・ カメラ: ${camName} ・ 変化 ${((window.__diff || 0) * 255).toFixed(1)}(写真で約11) ・ ${liveDiff}`);
+  say(`${SOLO ? "" : "左: 元 / 右: 顔かえ ・ "}${fps.toFixed(0)} コマ/秒 ・ 顔さがし ${findMs.toFixed(0)}ms ・ ${HANDS.on ? `手さがし ${handFinder ? handMs.toFixed(0) + "ms" : "読みこみ中"} ・ ` : ""}AI ${aiMs.toFixed(0)}ms (${backend}・${gpuCheck}) ・ 顔 ${found.faceLandmarks.length} ・ カメラ: ${camName} ・ 変化 ${((window.__diff || 0) * 255).toFixed(1)}(写真で約11) ・ ${liveDiff}`);
   if (view.width !== out.width || view.height !== out.height) { view.width = out.width; view.height = out.height; }
   // 自撮りは鏡うつしで描く(CSSで反転すると、写真・録画が見た目と逆になるため)
   if (MIRROR) { vctx.setTransform(-1, 0, 0, 1, view.width, 0); vctx.drawImage(out, 0, 0); vctx.setTransform(1, 0, 0, 1, 0, 0); }
