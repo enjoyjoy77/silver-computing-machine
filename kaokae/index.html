@@ -159,6 +159,30 @@ for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
   MASK[y * SIZE + x] = t * t * (3 - 2 * t);
 }
 
+// ---- 肌の色あわせ ----
+// 本人「肌の色がけっこう浮いちゃってる」(2026-12-04)。AIの顔は架空の顔の肌色で出てくるので、
+// 頬あたりの平均の色の差だけ全体をずらす。コマごとのちらつきを抑えるため、ずらす量はなめらかに追いかける
+const NOCOLOR = new URLSearchParams(location.search).has("nocolor");
+const SKIN = [];  // 両頬と鼻の下あたり(目・眉・口・髪をよける)
+for (let y = 0; y < SIZE; y += 2) for (let x = 0; x < SIZE; x += 2) {
+  const u = x / SIZE, v = y / SIZE;
+  // 目 y0.46・鼻先 y0.64・口 y0.82(TEMPLATE)
+  const cheek = v > 0.56 && v < 0.74 && ((u > 0.20 && u < 0.33) || (u > 0.67 && u < 0.80));
+  const nose = v > 0.52 && v < 0.60 && u > 0.45 && u < 0.55;
+  if (cheek || nose) SKIN.push(y * SIZE + x);
+}
+const shift = [0, 0, 0];
+function colorShift(x, y) {
+  if (NOCOLOR) return [0, 0, 0];
+  const N = SIZE * SIZE;
+  for (let c = 0; c < 3; c++) {
+    let s = 0;
+    for (const i of SKIN) s += x[c * N + i] - y[c * N + i];
+    shift[c] += (s / SKIN.length - shift[c]) * 0.3;
+  }
+  return shift;
+}
+
 const crop = new OffscreenCanvas(SIZE, SIZE), cctx = crop.getContext("2d", { willReadFrequently: true });
 const res = new OffscreenCanvas(SIZE, SIZE), rctx = res.getContext("2d");
 // 裏(out)で1コマを組み立ててから、画面(view)へ一度に写す。
@@ -184,8 +208,11 @@ async function swapFace(src, five, ox) {
   const y = r.out.data, d = resImg.data;
   { let s = 0; for (let i = 0; i < y.length; i++) s += Math.abs(y[i] - input[i]); window.__diff = s / y.length; window.__in = input.slice(); window.__out = y.slice(); }
   await liveCheck(input, y);
+  // 肌の色あわせ: 顔の真ん中の平均の色を、元の顔に寄せる(首やまわりから浮かないように)。?nocolor で切る
+  // 一様にずらす(差し替え度はどこも0.5前後で、差し替えた所の目印にならなかった。12-04 数値で確認: 頬の色の差 6.5→0)
+  const sh = colorShift(input, y);
   for (let i = 0; i < N; i++) {
-    d[i * 4] = y[i] * 255; d[i * 4 + 1] = y[N + i] * 255; d[i * 4 + 2] = y[2 * N + i] * 255;
+    d[i * 4] = (y[i] + sh[0]) * 255; d[i * 4 + 1] = (y[N + i] + sh[1]) * 255; d[i * 4 + 2] = (y[2 * N + i] + sh[2]) * 255;
     d[i * 4 + 3] = MASK[i] * 255;
   }
   rctx.putImageData(resImg, 0, 0);
