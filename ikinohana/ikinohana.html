@@ -59,7 +59,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev16</div>
+<div id="rev">rev17</div>
 <canvas id="cv"></canvas>
 <div id="left"></div>
 <div id="word"></div>
@@ -1325,13 +1325,13 @@
       if (st.mode === "music") { var pv = SK_EV[String(st.skLen)] || SK_EV["5"]; drawShinkai(skHold >= 0 ? skHold : pv.sec.C3 + (now/1000) % 30); }   // 見本: 曲の中ほどの場面
       else draw(MIN + 0.08 + 0.05*Math.sin(now/1400), now);
     } else if (mode === "pause") {
-      if (st.mode === "music") drawShinkai(skAudio ? skAudio.currentTime : 0);
+      if (st.mode === "music") drawShinkai(skAudio && skReady ? skAudio.currentTime : 0);
       else draw(lastS, now);                       // 花はその場で止める(色だけゆっくり変わる)
     } else if (st.mode === "music") {
-      var a = skAudio, tm = a ? a.currentTime : 0;
-      if (a && a.ended) { finish(true); return; }
+      var a = skAudio, tm = (a && skReady) ? a.currentTime : 0;
+      if (a && skReady && a.ended) { finish(true); return; }   // 無音(iPhone用の最初の1回)の終わりは数えない
       drawShinkai(tm);
-      var restM = (a && isFinite(a.duration)) ? Math.max(0, Math.ceil(a.duration - tm)) : 0;
+      var restM = (a && skReady && isFinite(a.duration)) ? Math.max(0, Math.ceil(a.duration - tm)) : 0;
       var ltm = st.showTimer && restM ? "のこり " + Math.floor(restM/60) + ":" + ("0"+restM%60).slice(-2) : "";
       if ($("left").textContent !== ltm) $("left").textContent = ltm;
     } else {
@@ -1365,25 +1365,46 @@
   }
   ["mousemove","mousedown","touchstart","keydown"].forEach(function(ev){ document.addEventListener(ev, poke, {passive:true}); });
 
-  var skAudio = null;
+  // 曲の流し方(rev17): 公開サイト(Cloudflare Pages)は mp3 を途中から渡す仕組み(Range)に対応していない。
+  // iPhoneのSafariはそれだと音を流せないことがあるので、公開サイトでは曲をまるごと読みこんでから(Blob)流す。
+  // iPhoneは「押した瞬間」に鳴らし始めないと音が止められるので、押した瞬間に無音を1度鳴らし、同じ再生器に後から曲を入れる。
+  // 手元(file://)では fetch が使えないので、ファイルをそのまま流す(file:// は途中からも渡せる)
+  var skAudio = null, skReady = false, skBlobs = {};
+  var SK_SILENT = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
   function startMusic(){
-    var file = "shinkai_" + st.skLen + ".mp3";
+    var file = "shinkai_" + st.skLen + ".mp3", len = st.skLen;
     try { if (skAudio) skAudio.pause(); } catch(e) {}
-    skAudio = new Audio(file);
-    skAudio.onerror = function(){
-      if (mode !== "idle") finish(false);
-      alert("曲のファイル(" + file + ")を読みこめませんでした。ikinohana.html と同じフォルダに " + file + " があるか確かめてください。");
-    };
-    var pr = skAudio.play();
-    if (pr && pr.catch) pr.catch(function(e){
-      if (e && e.name === "NotAllowedError") { if (mode !== "idle") finish(false); alert("ブラウザが音を止めました。もう一度「はじめる」を押してください。"); }
-    });
+    var a = skAudio = new Audio();
+    skReady = false;
+    a.src = SK_SILENT;
+    var p0 = a.play(); if (p0 && p0.catch) p0.catch(function(){});
     skOff = 0; skLastT = -1;
     mode = "run";
     $("panel").style.display = "none"; $("ctl").style.display = "flex"; $("pause").textContent = "⏸️"; $("pause").title = "一時停止(スペース)";
     lastWord = ""; $("word").textContent = ""; $("word").style.opacity = 1;
     poke();
     try { if (navigator.wakeLock) navigator.wakeLock.request("screen").then(function(w){ wake = w; }).catch(function(){}); } catch(e) {}
+    function fail(msg){ if (skAudio === a && mode !== "idle") finish(false); alert(msg); }
+    function go(url){
+      if (skAudio !== a || mode === "idle") return;      // 読みこみ中に やめた/もう一度はじめた
+      a.onerror = function(){ fail("曲のファイル(" + file + ")を再生できませんでした。"); };
+      a.src = url; skReady = true;
+      if ($("word").textContent === "よみこみ中…") $("word").textContent = "";
+      if (mode === "pause") return;                       // 読みこみ中に一時停止していたら、つづけるを押すまで待つ
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function(e){ if (e && e.name === "NotAllowedError") fail("ブラウザが音を止めました。もう一度「はじめる」を押してください。"); });
+    }
+    if (location.protocol === "file:") go(file);
+    else if (skBlobs[len]) go(skBlobs[len]);
+    else {
+      $("word").textContent = "よみこみ中…";
+      fetch(file).then(function(r){ if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
+        .then(function(b){ skBlobs[len] = URL.createObjectURL(b); go(skBlobs[len]); })
+        .catch(function(e){
+          console.warn("曲を読みこめませんでした", e);
+          fail("曲のファイル(" + file + ")を読みこめませんでした。インターネットにつながっているか確かめて、もう一度「はじめる」を押してください。");
+        });
+    }
   }
   function start(){
     if (st.mode === "music") { startMusic(); return; }
