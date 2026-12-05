@@ -12,6 +12,7 @@
   button { font-size: 18px; padding: 10px 24px; margin: 10px; }
   #bar button, #saved button { font-size: 16px; padding: 8px 14px; margin: 4px; }
   #rec.on { background: #c22; color: #fff; }
+  #player button { font-size: 16px; padding: 8px 14px; margin: 4px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
 </head>
@@ -22,10 +23,15 @@
   <button type="submit">ひらく</button>
   <div id="err"></div>
 </form>
-<button id="go" hidden>カメラをつける</button>
+<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button>
+<input id="file" type="file" accept="video/*" hidden>
 <canvas id="out"></canvas>
+<div id="player" hidden>
+  <button id="pp">⏸ 一時停止</button><button id="rew">⏮ 最初から</button><br>
+  <input id="seek" type="range" min="0" max="1000" value="0" style="width:90%">
+</div>
 <div id="bar" hidden>
-  <button id="flip">外カメラへ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><br>
+  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><br>
   <button id="skin"></button>
   <button id="mouth"></button>
   <button id="eyes"></button>
@@ -373,6 +379,17 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
 
 // ---- 動かす ----
 let camName = "-", MIRROR = false;
+let srcMode = "cam", fileURL = null;  // "cam"=カメラ / "file"=選んだ動画
+// 処理に渡す絵: 動画ファイルが大きいときは長い辺1280まで縮めた絵にする(カメラはもともと1280x720)
+const small = document.createElement("canvas"), sctx = small.getContext("2d");
+function frameSource(v) {
+  const w = v.videoWidth, h = v.videoHeight, k = Math.min(1, 1280 / Math.max(w, h));
+  if (srcMode !== "file" || k === 1) return [v, w, h];
+  const sw = Math.round(w * k), sh = Math.round(h * k);
+  if (small.width !== sw || small.height !== sh) { small.width = sw; small.height = sh; }
+  sctx.drawImage(v, 0, 0, sw, sh);
+  return [small, sw, sh];
+}
 let finder, fps = 0, tLast = performance.now(), ts = 0;
 // 左=元の映像 / 右=顔を変えた映像(PCで見比べる用)
 async function frame(src, w, h) {
@@ -435,8 +452,10 @@ function stamp() {
 }
 function setupBar(startCam, toggleFacing) {
   const flip = document.getElementById("flip"), shot = document.getElementById("shot"), rec = document.getElementById("rec");
+  const pick = document.getElementById("pick");
   flip.onclick = async () => {
     flip.disabled = true;
+    if (srcMode === "file") { await startCam(); flip.disabled = false; return; }  // 動画からカメラにもどす
     let f = toggleFacing();
     if (!(await startCam())) { f = toggleFacing(); await startCam(); }  // だめなら元のカメラに戻す
     flip.textContent = f === "user" ? "外カメラへ" : "前カメラへ";
@@ -457,11 +476,11 @@ function setupBar(startCam, toggleFacing) {
       offerSave(new Blob(chunks, { type: type.split(";")[0] }), stamp() + (type.startsWith("video/mp4") ? ".mp4" : ".webm"));
       recorder = null;
       rec.classList.remove("on"); rec.textContent = "⏺ 録画";
-      flip.disabled = false;  // 録画中に切り替えると絵の大きさが変わって動画が壊れるので止めておく
+      flip.disabled = pick.disabled = false;  // 録画中に切り替えると絵の大きさが変わって動画が壊れるので止めておく
     };
     recorder.start(1000);
     const t0 = Date.now();
-    rec.classList.add("on"); rec.textContent = "⏹ 止める 0秒"; flip.disabled = true;
+    rec.classList.add("on"); rec.textContent = "⏹ 止める 0秒"; flip.disabled = pick.disabled = true;
     timer = setInterval(() => { rec.textContent = `⏹ 止める ${Math.floor((Date.now() - t0) / 1000)}秒`; }, 500);
   };
 }
@@ -482,14 +501,16 @@ async function main() {
     window.__result = { backend, ...r };
     return;
   }
-  say("準備できた(" + gpuCheck + ")。ボタンを押してカメラをつけてね。");
-  const go = document.getElementById("go");
-  go.hidden = false;
+  say("準備できた(" + gpuCheck + ")。カメラをつけるか、動画を選んでね。");
+  const go = document.getElementById("go"), pick0 = document.getElementById("pick0");
+  go.hidden = pick0.hidden = false;
   const video = document.getElementById("cam");
+  const flipBtn = document.getElementById("flip"), player = document.getElementById("player");
   let facing = "user";
   // カメラをつける/切り替える(facing: "user"=前 / "environment"=外)
   async function startCam() {
     if (video.srcObject) video.srcObject.getTracks().forEach(t => t.stop());
+    if (fileURL) { video.pause(); video.removeAttribute("src"); video.load(); URL.revokeObjectURL(fileURL); fileURL = null; }
     if (params.get("video")) {  // ?video=test.webm でカメラの代わりに動画(確認用)
       video.src = params.get("video");
       video.loop = true;
@@ -502,20 +523,74 @@ async function main() {
     }
     await video.play();
     if (video.srcObject) camName = video.srcObject.getVideoTracks()[0].label || "?";
+    srcMode = "cam";
     out.width = video.videoWidth * (SOLO ? 1 : 2); out.height = video.videoHeight;
     MIRROR = SOLO && !params.get("video") && facing === "user";
+    flipBtn.textContent = facing === "user" ? "外カメラへ" : "前カメラへ";
+    player.hidden = true;
     return true;
   }
-  go.onclick = async () => {
-    go.hidden = true;
-    if (!(await startCam())) { go.hidden = false; return; }
+
+  // ---- 動画プレイヤー(2026-12-05 本人「動画をアップして再生するプレイヤーを作り、そこに乗せて顔を変える」) ----
+  // 選んだ動画をくり返し再生しながら、カメラと同じ処理で顔を差し替える。まずは音なし(録画にも音は入らない)。
+  // 大きい動画(iPhoneの4Kなど)は、長い辺1280まで縮めてから処理する(重さと録画の大きさを抑えるため)
+  const fileInput = document.getElementById("file");
+  async function startFile(file) {
+    if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
+    if (fileURL) URL.revokeObjectURL(fileURL);
+    fileURL = URL.createObjectURL(file);
+    video.src = fileURL; video.loop = true; video.muted = true;
+    try { await video.play(); } catch (e) { say("この動画は再生できませんでした。"); return false; }
+    if (!video.videoWidth) await new Promise(r => video.addEventListener("loadedmetadata", r, { once: true }));
+    srcMode = "file"; camName = "動画: " + file.name;
+    const [, w, h] = frameSource(video);
+    out.width = w * (SOLO ? 1 : 2); out.height = h;
+    MIRROR = false;
+    flipBtn.textContent = "📷 カメラにもどす";
+    player.hidden = false; ppBtn.textContent = "⏸ 一時停止";
+    return true;
+  }
+  const ppBtn = document.getElementById("pp"), seek = document.getElementById("seek");
+  ppBtn.onclick = () => {
+    if (video.paused) { video.play(); ppBtn.textContent = "⏸ 一時停止"; }
+    else { video.pause(); ppBtn.textContent = "▶ 再生"; }
+  };
+  document.getElementById("rew").onclick = () => { video.currentTime = 0; };
+  let seeking = false;
+  seek.oninput = () => { seeking = true; if (video.duration) video.currentTime = seek.value / 1000 * video.duration; };
+  seek.onchange = () => { seeking = false; };
+
+  let looping = false;
+  function startLoop() {
     document.getElementById("bar").hidden = false;
+    if (looping) return;
+    looping = true;
     const loop = async () => {
       // カメラの切り替え中に1コマ失敗しても、止まらず次へ進む
-      try { if (video.videoWidth) await frame(video, video.videoWidth, video.videoHeight); } catch (e) { window.__log.push(String(e)); }
+      try {
+        if (video.videoWidth) { const [s, w, h] = frameSource(video); await frame(s, w, h); }
+        if (srcMode === "file" && !seeking && video.duration) seek.value = Math.round(video.currentTime / video.duration * 1000);
+      } catch (e) { window.__log.push(String(e)); }
       requestAnimationFrame(loop);
     };
     loop();
+  }
+  go.onclick = async () => {
+    go.hidden = pick0.hidden = true;
+    if (!(await startCam())) { go.hidden = pick0.hidden = false; return; }
+    startLoop();
+  };
+  // iPhoneは押した瞬間でないとファイル選びを開けないので、ボタンから直接開く
+  pick0.onclick = () => fileInput.click();
+  document.getElementById("pick").onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    const f = fileInput.files[0];
+    fileInput.value = "";  // 同じ動画をもう一度選べるように
+    if (!f) return;
+    say("動画を読みこみ中…");
+    if (!(await startFile(f))) return;
+    go.hidden = pick0.hidden = true;
+    startLoop();
   };
   setupBar(startCam, () => { facing = facing === "user" ? "environment" : "user"; return facing; });
 }
