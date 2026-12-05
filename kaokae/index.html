@@ -380,6 +380,23 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
 // ---- 動かす ----
 let camName = "-", MIRROR = false;
 let srcMode = "cam", fileURL = null;  // "cam"=カメラ / "file"=選んだ動画
+// ---- 動画の音(2026-12-05 本人「動画のやつに音もつけて」) ----
+// 動画の音を「スピーカー」と「録画用の音の線」の両方へ流す。iPhoneのSafariは動画から直接音を取り出せないので、
+// Web Audio で動画の音を受けて2つに分ける。音の準備はボタンを押した瞬間でないと許されない
+let audioCtx = null, audioDest = null;
+function prepareAudio(v) {
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const node = audioCtx.createMediaElementSource(v);
+      audioDest = audioCtx.createMediaStreamDestination();
+      node.connect(audioCtx.destination);
+      node.connect(audioDest);
+    }
+    if (audioCtx.state !== "running") audioCtx.resume();
+  } catch (e) { window.__log.push("音: " + e); audioCtx = null; audioDest = null; }
+}
+const audioOn = () => !!audioDest;
 // 処理に渡す絵: 動画ファイルが大きいときは長い辺1280まで縮めた絵にする(カメラはもともと1280x720)
 const small = document.createElement("canvas"), sctx = small.getContext("2d");
 function frameSource(v) {
@@ -469,7 +486,11 @@ function setupBar(startCam, toggleFacing) {
       .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
     if (!type || !view.captureStream) { say("このブラウザでは録画できません。"); return; }
     chunks = [];
-    recorder = new MediaRecorder(view.captureStream(30), { mimeType: type, videoBitsPerSecond: 4000000 });
+    const stream = view.captureStream(30);
+    // 動画を再生中なら、動画の音も録る(カメラのときは音なし)
+    if (srcMode === "file" && audioDest && !document.getElementById("cam").muted)
+      audioDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+    recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4000000 });
     recorder.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     recorder.onstop = () => {
       clearInterval(timer);
@@ -515,6 +536,7 @@ async function main() {
       video.src = params.get("video");
       video.loop = true;
     } else try {
+      video.muted = true;
       video.srcObject = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: facing, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     } catch (e) {
@@ -539,8 +561,13 @@ async function main() {
     if (video.srcObject) { video.srcObject.getTracks().forEach(t => t.stop()); video.srcObject = null; }
     if (fileURL) URL.revokeObjectURL(fileURL);
     fileURL = URL.createObjectURL(file);
-    video.src = fileURL; video.loop = true; video.muted = true;
-    try { await video.play(); } catch (e) { say("この動画は再生できませんでした。"); return false; }
+    video.src = fileURL; video.loop = true;
+    video.muted = !audioOn();  // 音の通り道を作れたときだけ音を出す
+    try { await video.play(); } catch (e) {
+      // 音ありの再生をブラウザに止められたら、音なしでもう一度
+      video.muted = true;
+      try { await video.play(); } catch (e2) { say("この動画は再生できませんでした。"); return false; }
+    }
     if (!video.videoWidth) await new Promise(r => video.addEventListener("loadedmetadata", r, { once: true }));
     srcMode = "file"; camName = "動画: " + file.name;
     const [, w, h] = frameSource(video);
@@ -580,9 +607,10 @@ async function main() {
     if (!(await startCam())) { go.hidden = pick0.hidden = false; return; }
     startLoop();
   };
-  // iPhoneは押した瞬間でないとファイル選びを開けないので、ボタンから直接開く
-  pick0.onclick = () => fileInput.click();
-  document.getElementById("pick").onclick = () => fileInput.click();
+  // iPhoneは押した瞬間でないとファイル選びを開けないので、ボタンから直接開く。音の準備も押した瞬間にする
+  pick0.onclick = () => { prepareAudio(video); fileInput.click(); };
+  if (DEBUG) window.__prep = () => prepareAudio(video);  // 確認用(ファイル選びを開かずに音の準備だけ)
+  document.getElementById("pick").onclick = () => { prepareAudio(video); fileInput.click(); };
   fileInput.onchange = async () => {
     const f = fileInput.files[0];
     fileInput.value = "";  // 同じ動画をもう一度選べるように
