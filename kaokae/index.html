@@ -43,7 +43,7 @@
   <button id="hand"></button>
 </div>
 <div id="saved" hidden>
-  <button id="save">保存する</button><button id="drop">すてる</button>
+  <button id="save">まとめて保存</button><button id="drop">すてる</button>
 </div>
 <video id="cam" playsinline muted hidden></video>
 <script type="module">
@@ -449,29 +449,42 @@ async function frame(src, w, h) {
 
 // ---- 外カメラ・写真・録画(2026-12-04 本人の希望) ----
 // 保存は「保存する」ボタンで共有画面を出す(iPhoneは押した瞬間でないと共有画面を出せないため、撮る/止めると別にしてある)
-let pending = null;
+// 本人「何枚も撮り溜めたい」(2026-12-06)→ 撮った分はページの中にためておき、「まとめて保存」で一度に共有画面へ。
+// ページを閉じると、保存していない分は消える(iPhoneの中には書かない)
+let pending = [], shotNo = 0;
 const savedBox = document.getElementById("saved"), saveBtn = document.getElementById("save");
+function showPending() {
+  const nP = pending.filter(f => f.name.endsWith(".jpg")).length, nV = pending.length - nP;
+  saveBtn.textContent = `まとめて保存(${[nP ? `写真${nP}枚` : "", nV ? `動画${nV}本` : ""].filter(Boolean).join("・")})`;
+  savedBox.hidden = pending.length === 0;
+}
 function offerSave(blob, name) {
-  pending = new File([blob], name, { type: blob.type });
-  saveBtn.textContent = name.endsWith(".jpg") ? "写真を保存する" : "動画を保存する";
-  savedBox.hidden = false;
+  pending.push(new File([blob], name, { type: blob.type }));
+  showPending();
+  // 音が無いので、撮れたことを画面のまたたきで知らせる
+  view.style.opacity = "0.4"; setTimeout(() => { view.style.opacity = ""; }, 120);
 }
 saveBtn.onclick = async () => {
-  const f = pending;
-  if (!f) return;
-  if (navigator.canShare && navigator.canShare({ files: [f] })) {
-    try { await navigator.share({ files: [f] }); } catch (e) { return; }  // やめた場合は残しておく
+  const fs = pending.slice();
+  if (!fs.length) return;
+  if (navigator.canShare && navigator.canShare({ files: fs })) {
+    try { await navigator.share({ files: fs }); } catch (e) { return; }  // やめた場合は残しておく
   } else {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(f); a.download = f.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    fs.forEach((f, i) => setTimeout(() => {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    }, i * 300));
   }
-  pending = null; savedBox.hidden = true;
+  pending = pending.slice(fs.length); showPending();
 };
-document.getElementById("drop").onclick = () => { pending = null; savedBox.hidden = true; };
+document.getElementById("drop").onclick = () => {
+  if (pending.length > 1 && !confirm(`ためた${pending.length}個を全部すてますか?`)) return;
+  pending = []; showPending();
+};
 function stamp() {
   const d = new Date(), p = n => String(n).padStart(2, "0");
-  return `kaokae_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+  return `kaokae_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}_${++shotNo}`;
 }
 function setupBar(startCam, toggleFacing) {
   const flip = document.getElementById("flip"), shot = document.getElementById("shot"), rec = document.getElementById("rec");
