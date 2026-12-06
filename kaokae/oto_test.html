@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>音の確かめ</title>
+<style>
+  body { margin: 0; background: #111; color: #eee; font-family: sans-serif; padding: 10px; }
+  button { display: block; width: 100%; font-size: 17px; padding: 12px; margin: 8px 0; text-align: left; }
+  canvas { width: 50%; display: block; margin: 6px auto; background: #333; }
+  #log { font-size: 13px; white-space: pre-wrap; color: #9f9; }
+</style>
+</head>
+<body>
+<!-- 2026-12-06 本人「写真撮ったり録画する時、音出なくして」。顔かえページの撮る・録画で iPhone が音を出す。
+     どの処理で鳴るかを切り分けるためのページ。1ボタン=1つの処理だけ。顔かえAIは使わない -->
+<div>上から順に1つずつ押して、<b>音が鳴った番号</b>を教えてください。消音スイッチは切っておく(音が出る状態)。</div>
+<button id="b1">1. カメラをつける(前カメラ)</button>
+<canvas id="cv" width="640" height="480"></canvas>
+<button id="b2">2. 写真の切り出し(画面から1コマ)</button>
+<button id="b3">3. 写真の切り出し(カメラを使わない絵から)</button>
+<button id="b4">4. 録画の準備(画面の映像を取り出すだけ)</button>
+<button id="b5">5. 録画スタート</button>
+<button id="b6">6. 録画ストップ</button>
+<button id="b7">7. 保存画面を出す(2か6のあと)</button>
+<button id="b8">8. カメラを止める</button>
+<div id="log"></div>
+<video id="v" playsinline muted hidden></video>
+<script>
+const $ = id => document.getElementById(id), log = s => { $("log").textContent += s + "\n"; };
+const v = $("v"), cv = $("cv"), cx = cv.getContext("2d");
+let stream = null, cap = null, rec = null, chunks = [], file = null;
+function draw() {
+  if (v.videoWidth) cx.drawImage(v, 0, 0, cv.width, cv.height);
+  else { cx.fillStyle = "#335"; cx.fillRect(0, 0, cv.width, cv.height); }
+  cx.fillStyle = "#fff"; cx.font = "20px sans-serif"; cx.fillText(new Date().toLocaleTimeString(), 10, 30);
+  requestAnimationFrame(draw);
+}
+draw();
+$("b1").onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    v.srcObject = stream; await v.play(); log("1 OK");
+  } catch (e) { log("1 だめ: " + e.message); }
+};
+$("b2").onclick = () => cv.toBlob(b => { file = new File([b], "test.jpg", { type: "image/jpeg" }); log("2 OK " + b.size); }, "image/jpeg", 0.92);
+$("b3").onclick = () => {
+  const c = document.createElement("canvas"); c.width = 320; c.height = 240;
+  const g = c.getContext("2d"); g.fillStyle = "#c63"; g.fillRect(0, 0, 320, 240);
+  c.toBlob(b => log("3 OK " + b.size), "image/jpeg", 0.92);
+};
+$("b4").onclick = () => { try { cap = cv.captureStream(30); log("4 OK"); } catch (e) { log("4 だめ: " + e.message); } };
+$("b5").onclick = () => {
+  if (!cap) cap = cv.captureStream(30);
+  const type = ["video/mp4", "video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+  chunks = [];
+  rec = new MediaRecorder(cap, { mimeType: type, videoBitsPerSecond: 4000000 });
+  rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+  rec.onstop = () => { const b = new Blob(chunks, { type }); file = new File([b], "test." + (type === "video/mp4" ? "mp4" : "webm"), { type }); log("6 OK " + b.size); };
+  rec.start(1000); log("5 OK " + type);
+};
+$("b6").onclick = () => { if (rec) rec.stop(); rec = null; };
+$("b7").onclick = async () => {
+  if (!file) { log("7: 先に2か6を押してください"); return; }
+  try { await navigator.share({ files: [file] }); log("7 OK"); } catch (e) { log("7 やめた/だめ: " + e.message); }
+};
+$("b8").onclick = () => { if (stream) stream.getTracks().forEach(t => t.stop()); v.srcObject = null; stream = null; log("8 OK"); };
+</script>
+</body>
+</html>
