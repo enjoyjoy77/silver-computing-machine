@@ -24,7 +24,7 @@
   <button type="submit">ひらく</button>
   <div id="err"></div>
 </form>
-<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button><br><button id="mouth0" hidden></button>
+<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button><br><button id="mouth0" hidden></button><button id="face0" hidden></button>
 <input id="file" type="file" accept="video/*" hidden>
 <input id="expfile" type="file" accept="video/*" hidden>
 <div id="expBox" hidden>
@@ -73,6 +73,14 @@ window.__log = [];
 const LOCKED = true;
 const LS_KEY = "boardgames_pw";
 let modelBytes = null;  // 合言葉でほどいたAIのファイル
+// 顔をえらぶ(本人「3枚で作ったやつ、スマホでも選べるように。試してみたい」2026-12-07)。
+// AIは最初に読み込むので、切り替えたらページを読み込み直す。選んだ方を覚えておく
+const FACES = [
+  { file: "student", label: "顔: 1(前の顔)" },
+  { file: "student_v2", label: "顔: 2(3枚の平均・12/07)" },
+];
+let FACE = 0;
+try { FACE = Math.min(FACES.length - 1, Math.max(0, +(localStorage.getItem("kaokae_face") || 0))); } catch (e) {}
 async function decryptModel(pw, buf) {
   const u = new Uint8Array(buf), salt = u.slice(0, 16), iv = u.slice(16, 28), ct = u.slice(28);
   const kb = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
@@ -82,7 +90,7 @@ async function decryptModel(pw, buf) {
 }
 async function unlockModel() {
   say("AIのファイルを読み込み中…(20MB・初回だけ時間がかかる)");
-  const buf = await (await fetch("student.bin")).arrayBuffer();
+  const buf = await (await fetch(FACES[FACE].file + ".bin")).arrayBuffer();
   let pw = null;
   try { pw = localStorage.getItem(LS_KEY); } catch (e) {}
   if (pw) { try { modelBytes = await decryptModel(pw, buf); return; } catch (e) {} }
@@ -102,7 +110,7 @@ async function unlockModel() {
     };
   });
 }
-const modelSrc = () => LOCKED ? modelBytes.slice() : "student.onnx";
+const modelSrc = () => LOCKED ? modelBytes.slice() : FACES[FACE].file + ".onnx";
 
 // ---- 準備 ----
 let session, backend;
@@ -552,7 +560,14 @@ async function main() {
   say("準備できた(" + gpuCheck + ")。カメラをつけるか、動画か写真を選んでね。");
   const go = document.getElementById("go"), pick0 = document.getElementById("pick0"), album0 = document.getElementById("album0");
   const exp0 = document.getElementById("exp0");
-  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = exp0.hidden = document.getElementById("mouth0").hidden = !on; };
+  const face0 = document.getElementById("face0");
+  face0.textContent = FACES[FACE].label;
+  face0.onclick = () => {
+    try { localStorage.setItem("kaokae_face", String((FACE + 1) % FACES.length)); } catch (e) {}
+    say("顔を切り替えています…");
+    location.reload();
+  };
+  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = exp0.hidden = document.getElementById("mouth0").hidden = face0.hidden = !on; };
   startBtns(true);
   const video = document.getElementById("cam");
   const flipBtn = document.getElementById("flip"), player = document.getElementById("player");
