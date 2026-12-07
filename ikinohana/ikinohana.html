@@ -59,7 +59,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev23</div>
+<div id="rev">rev24</div>
 <canvas id="cv"></canvas>
 <div id="left"></div>
 <div id="word"></div>
@@ -879,11 +879,12 @@
     cx.restore();
   }
 
-  // ランタナ(rev23): 1つの花が開閉するのではなく、低木の茂みのあちこちで花房が一生をくり返す
-  //   一生: つぼみの房が出る → 外側から内側へ咲く → 咲いて日がたつほど色が変わる → 花がぽろぽろ落ちる → 緑の実 → 黒紫に熟して消える
-  //   息との合わせ方: 吸う=咲き進む / 吐く=古い花房の花が落ちる / 止める=何も進まない。吸いはじめるたび、空いた場所に新しいつぼみ
-  //   本物のつき方: 枝に向かい合わせの葉(ふちがぎざぎざ・葉脈がくっきり。節ごとに90度まわる)、花房は枝先近くの葉のつけ根から長い柄で立つ
-  //   色は七変化(本物の品種7通り)。花房ごとに品種がちがい、1つの花房の中でも咲いて日がたった花(外側)ほど次の色へ
+  // ランタナ(rev24): 低木の茂みのあちこちで、息1回ごとに花房が咲いて散る(深呼吸の目安になるように)
+  //   吸う=吸いはじめに3〜4か所でつぼみが出て、吸った分だけ外側から内側へ咲き、吸いきると満開
+  //   吐く=ひとつ前の息で咲いた花房の花が、吐いた分だけ風に吹かれて横へ舞い散る。今回の花房は日がたった色へ変わる
+  //   止める=何も進まない。花房の一生は息2回(咲く→色が変わる→散る→柄とがくが消える)
+  //   本物のつき方: 枝に向かい合わせの葉(ふちがぎざぎざ・葉脈がくっきり。節ごとに90度まわる)、花房は枝先近くの葉のつけ根から長い柄で立ち、下に緑の苞が星形に並ぶ
+  //   色は七変化(本物の品種7通り)。花房ごとに品種がちがう
   var LAN_PAL = [   // [咲きたて, なかほど, 日がたった] の [色相, 彩度, 明るさ] と、目の色 [咲きたて寄り, 日がたった寄り]
     { n:"きいろ→オレンジ→ピンク(野生の色)", c:[[50,95,58],[28,92,56],[332,82,58]], e:[[24,95,52],[50,100,62]] },
     { n:"オレンジ→赤(ラディエーション)",      c:[[45,100,55],[24,96,52],[355,82,46]], e:[[28,100,50],[45,100,58]] },
@@ -924,7 +925,7 @@
   function lanBuild(){
     var m = Math.min(W, H), sd = 0;
     function rnd(){ sd++; return hash01(1000 + sd*7.3); }
-    var z = { W:W, H:H, DPR:DPR, slots:[], heads:[], parts:[], I:0, E:0, prevS:null, dir:0, lastNow:null, frames:0, nSpawn:0 };
+    var z = { W:W, H:H, DPR:DPR, slots:[], gens:null, parts:[], prevS:null, dir:0, lastNow:null, frames:0, nSpawn:0 };
     var pc = document.createElement("canvas"); pc.width = Math.round(W*DPR); pc.height = Math.round(H*DPR);
     var p = pc.getContext("2d"); p.setTransform(DPR,0,0,DPR,0,0);
     var leaves = [], stems = [];
@@ -974,134 +975,150 @@
     leaves.forEach(function(l){ lanLeaf(p, l[0], l[1], l[2], l[3], l[4]); });
     z.pc = pc;
     z.slots = z.slots.filter(function(sl){ return sl.hy > sl.r*1.3 && sl.hy < H*0.78 && sl.hx > sl.r && sl.hx < W - sl.r; });   // 画面からはみ出す場所には咲かせない
-    // 最初から少し咲いているように: いろいろな段階の花房を4つ
-    [-0.2, -0.6, -1.2, -1.7, -2.3, -2.8, -3.4, -3.9].forEach(function(i0){ lanSpawn(z, i0); });
-    z.heads.forEach(function(h){ var a = -h.I0; if (a > 3.2) h.wE0 = -(a - 3.2); });
     return z;
   }
 
-  function lanSpawn(z, I0){
-    if (z.heads.length >= 11) return;
-    var cand = z.slots.filter(function(sl){
-      if (sl.used) return false;
-      return z.heads.every(function(h){ var o = h.slot, dx = o.hx - sl.hx, dy = o.hy - sl.hy; return dx*dx + dy*dy > Math.pow(1.8*Math.max(o.r, sl.r), 2); });
-    });
-    if (!cand.length) return;
-    z.nSpawn++;
-    var sl = cand[Math.floor(hash01(5000 + z.nSpawn*3.1)*cand.length)], N = 30, fl = [];
-    for (var i=0;i<N;i++){
-      var rr = Math.sqrt((i + 0.5)/N);
-      fl.push({ rr:rr, phi:i*2.39996, th:(1 - rr)*1.5 + 0.15*hash01(6000 + i + z.nSpawn*31), dt:(1 - rr)*1.1 + 0.3*hash01(7000 + i + z.nSpawn*37), rot:hash01(8000 + i)*Math.PI, fell:false });
+  // 花房の「組」: 吸いはじめに1組(3〜4房)できる。組の状態 bloom(吸う息で咲く)→ age(次の吐く息で色が変わる)→ scatter(その次の吐く息で散る)→ gone(柄とがくが消える)
+  function lanGen(z, state, amt){
+    var n = (W > H ? 4 : 3), g = { state:state, bloom:state === "bloom" ? (amt || 0) : 1, age:state === "age" ? (amt || 0) : 0, sc:0, heads:[], goneT:0 };
+    for (var k=0;k<n;k++){
+      var cand = z.slots.filter(function(sl){
+        if (sl.used) return false;
+        return z.slots.every(function(o){ if (!o.used || o === sl) return true; var dx = o.hx - sl.hx, dy = o.hy - sl.hy; return dx*dx + dy*dy > Math.pow(1.8*Math.max(o.r, sl.r), 2); });
+      });
+      if (!cand.length) break;
+      z.nSpawn++;
+      var sl = cand[Math.floor(hash01(5000 + z.nSpawn*3.1)*cand.length)], N = 30, fl = [];
+      for (var i=0;i<N;i++){
+        var rr = Math.sqrt((i + 0.5)/N);
+        fl.push({ rr:rr, phi:i*2.39996, th:(1 - rr)*0.55*(0.85 + 0.3*hash01(6000 + i + z.nSpawn*31)), dt:(1 - rr)*0.55 + 0.35*hash01(7000 + i + z.nSpawn*37), rot:hash01(8000 + i)*Math.PI, fell:false });
+      }
+      var h = { slot:sl, pal:Math.floor(hash01(9000 + z.nSpawn*5.7)*LAN_PAL.length), fl:fl, spin:hash01(9100 + z.nSpawn)*6.28 };
+      sl.used = h; g.heads.push(h);
     }
-    var h = { slot:sl, pal:Math.floor(hash01(9000 + z.nSpawn*5.7)*LAN_PAL.length), I0:I0, fl:fl, wE0:null, spin:hash01(9100 + z.nSpawn)*6.28 };
-    h.maxDt = Math.max.apply(null, fl.map(function(f){ return f.dt; }));
-    sl.used = h; z.heads.push(h);
+    z.gens.push(g);
+    return g;
   }
 
   function drawLantana(s, now){
     cx.clearRect(0,0,W,H);
     var z = (LZ && LZ.W === W && LZ.H === H && LZ.DPR === DPR) ? LZ : (LZ = lanBuild());
     var open = lanClamp((s - MIN) / (MAX - MIN));
-    // 息の時計: 吸った分(I)と吐いた分(E)を別々に積む。1回の吸う・吐くでそれぞれ約1ずつ進む
+    if (!z.gens) { z.gens = []; lanGen(z, "age", 1); lanGen(z, "bloom", 1); }   // 最初から: 色の変わった組と、咲いたばかりの組
+    var dt = z.lastNow === null ? 0 : Math.max(0, Math.min(0.1, (now - z.lastNow)/1000)); z.lastNow = now; z.frames++;
+    // 息の向きが変わったところで組を進める
     if (z.prevS !== null) {
-      var d = (s - z.prevS) / (MAX - MIN);
-      if (Math.abs(d) < 0.3) {
-        if (d > 1e-5) { if (z.dir <= 0) { lanSpawn(z, z.I); lanSpawn(z, z.I - 0.15); } z.dir = 1; z.I += d; }   // 吸いはじめに2つずつ
-        else if (d < -1e-5) { z.dir = -1; z.E -= d; }
+      var d = s - z.prevS;
+      if (d > 1e-5 && z.dir <= 0) {           // 吸いはじめ: 散った組の柄とがくを消し、新しい組のつぼみを出す
+        z.gens.forEach(function(g){ if (g.state === "scatter") { g.state = "gone"; g.goneT = now; } });
+        lanGen(z, "bloom", 0); z.dir = 1;
+      } else if (d < -1e-5 && z.dir >= 0) {   // 吐きはじめ: 色の変わった組は散る番、咲いたばかりの組は色が変わる番
+        z.gens.forEach(function(g){ if (g.state === "age") g.state = "scatter"; else if (g.state === "bloom") { g.state = "age"; g.bloom = 1; } });
+        z.dir = -1;
       }
     }
     z.prevS = s;
-    var dt = z.lastNow === null ? 0 : Math.max(0, Math.min(0.1, (now - z.lastNow)/1000)); z.lastNow = now; z.frames++;
-
-    cx.drawImage(z.pc, 0, 0, W, H);
-    var gl = cx.createRadialGradient(W/2, H*0.40, 0, W/2, H*0.40, Math.max(W, H)*0.7);   // 吸うほど少し明るい
-    gl.addColorStop(0, "rgba(255,215,170," + (0.02 + 0.06*open) + ")"); gl.addColorStop(1, "rgba(255,215,170,0)");
-    cx.fillStyle = gl; cx.fillRect(-W, 0, 3*W, H);
-
-    var ce = Math.cos(0.55), se = Math.sin(0.55);
-    z.heads = z.heads.filter(function(h){
-      var a = z.I - h.I0;
-      if (a > 3.2 && h.wE0 === null) h.wE0 = z.E;
-      var dp = h.wE0 === null ? -1 : z.E - h.wE0;
-      if (dp > h.maxDt + 1.7) { h.slot.used = null; return false; }
+    z.gens.forEach(function(g){
+      if (g.state === "bloom") g.bloom = Math.max(g.bloom, open);              // 吸った分だけ咲く
+      else if (g.state === "age" && z.dir < 0) g.age = Math.max(g.age, 1 - open);    // 吐いた分だけ色が進む
+      else if (g.state === "scatter") g.sc = Math.max(g.sc, 1 - open);         // 吐いた分だけ散る
+    });
+    z.gens = z.gens.filter(function(g){
+      if (g.state === "gone" && now - g.goneT > 1200) { g.heads.forEach(function(h){ h.slot.used = null; }); return false; }
       return true;
     });
-    z.heads.slice().sort(function(a, b){ return a.slot.hy - b.slot.hy; }).forEach(function(h){
-      var sl = h.slot, r = sl.r, a = z.I - h.I0, dp = h.wE0 === null ? -1 : z.E - h.wE0;
-      var grow = lanClamp(a/0.5), bf = lanClamp(a/2.0), kk = (0.55 + 0.45*bf)*(0.35 + 0.65*grow);
-      var fade = 1 - lanClamp((dp - h.maxDt - 0.9)/0.8);
-      var berry = lanClamp((dp - h.maxDt*0.6)/0.8);   // 花が落ちきるころ、実の房は小さくまとまる
-      var hx = sl.ax + (sl.hx - sl.ax)*(0.6 + 0.4*grow), hy = sl.ay + (sl.hy - sl.ay)*(0.6 + 0.4*grow);
-      // 花の柄
-      cx.globalAlpha = Math.min(1, grow*2)*Math.max(0.3, fade);
-      cx.strokeStyle = "rgb(78,110,58)"; cx.lineWidth = Math.max(1, r*0.10); cx.lineCap = "round";
-      cx.beginPath(); cx.moveTo(sl.ax, sl.ay); cx.quadraticCurveTo((sl.ax + hx)/2 + r*0.2, (sl.ay + hy)/2, hx, hy); cx.stroke();
-      // 花房の下のがく(緑の土台)
-      cx.globalAlpha = grow*fade;
-      var ck = kk*(1 - 0.55*berry);
-      cx.fillStyle = "rgb(55,80,40)"; cx.beginPath(); cx.ellipse(hx, hy + r*0.15*ck, r*0.55*ck, r*0.36*ck, 0, 0, Math.PI*2); cx.fill();
+
+    cx.drawImage(z.pc, 0, 0, W, H);
+    var gl = cx.createRadialGradient(W/2, H*0.40, 0, W/2, H*0.40, Math.max(W, H)*0.7);   // 吸うほど明るい
+    gl.addColorStop(0, "rgba(255,215,170," + (0.02 + 0.08*open) + ")"); gl.addColorStop(1, "rgba(255,215,170,0)");
+    cx.fillStyle = gl; cx.fillRect(-W, 0, 3*W, H);
+
+    var ce = Math.cos(0.55), se = Math.sin(0.55), all = [];
+    z.gens.forEach(function(g){ g.heads.forEach(function(h){ all.push([g, h]); }); });
+    all.sort(function(a, b){ return a[1].slot.hy - b[1].slot.hy; });
+    all.forEach(function(gh){
+      var g = gh[0], h = gh[1], sl = h.slot, r = sl.r;
+      var b = g.bloom, kk = 0.50 + 0.50*b;
+      var fade = g.state === "gone" ? 1 - lanClamp((now - g.goneT)/1200) : 1;
+      var hx = sl.hx, hy = sl.hy;
+      // 花の柄(太く、明るい緑。枝のつけ根から立ち上がる)
+      cx.globalAlpha = fade; cx.lineCap = "round";
+      cx.strokeStyle = "rgb(48,78,38)"; cx.lineWidth = Math.max(2, r*0.16);
+      cx.beginPath(); cx.moveTo(sl.ax, sl.ay); cx.quadraticCurveTo((sl.ax + hx)/2 + r*0.25, (sl.ay + hy)/2, hx, hy + r*0.46*kk); cx.stroke();
+      cx.strokeStyle = "rgb(118,165,78)"; cx.lineWidth = Math.max(1, r*0.08);
+      cx.beginPath(); cx.moveTo(sl.ax, sl.ay); cx.quadraticCurveTo((sl.ax + hx)/2 + r*0.25, (sl.ay + hy)/2, hx, hy + r*0.46*kk); cx.stroke();
+      // がく(花房の下に、小さなとがった緑の苞が星のように並ぶ)
+      var by = hy + r*0.46*kk, bx = hx;   // 花房のいちばん下(手前の花の下)にくるように
+      for (var q=0;q<10;q++){
+        var ba = h.spin + q*Math.PI/5, ex = Math.cos(ba), ey = Math.sin(ba)*0.38;
+        var tl = r*(0.88 + 0.12*hash01(q + 50))*kk, wd = r*0.15*kk;
+        cx.fillStyle = (ey > 0) ? "rgb(96,140,62)" : "rgb(70,108,48)";
+        var l2 = Math.sqrt(ex*ex + ey*ey) || 1, pxn = -ey/l2, pyn = ex/l2;   // 苞の幅の向き(先へ向かう向きに直角)
+        cx.beginPath(); cx.moveTo(bx + ex*tl, by + ey*tl);
+        cx.lineTo(bx + pxn*wd, by + pyn*wd*0.6); cx.lineTo(bx - pxn*wd, by - pyn*wd*0.6);
+        cx.closePath(); cx.fill();
+      }
+      cx.fillStyle = "rgb(84,125,55)"; cx.beginPath(); cx.ellipse(bx, by - r*0.12*kk, r*0.62*kk, r*0.30*kk, 0, 0, Math.PI*2); cx.fill();   // がくの皿
+      if (g.state === "gone") { cx.globalAlpha = 1; return; }
       function P(x, y, zz){ return [hx + x*r, hy - y*ce*r + zz*se*r, zz*ce + y*se]; }
       var list = [];
       h.fl.forEach(function(f){
         var th = f.rr*1.30, sx = Math.sin(th), ph = f.phi + h.spin;
         var nx = sx*Math.sin(ph), ny = Math.cos(th), nz = sx*Math.cos(ph), fc = ny*se + nz*ce;
         if (fc < -0.15) return;
-        var q = P(nx*0.95*kk, (ny*0.6 - 0.2)*kk, nz*0.95*kk);
-        list.push({ f:f, q:q, fc:fc, a:Math.atan2(-ny*ce + nz*se, nx) });
+        var p3 = P(nx*0.95*kk, (ny*0.6 - 0.2)*kk, nz*0.95*kk);
+        list.push({ f:f, q:p3, fc:fc, a:Math.atan2(-ny*ce + nz*se, nx) });
       });
       list.sort(function(x, y){ return x.q[2] - y.q[2]; });
       list.forEach(function(it){
         var f = it.f, fr = r*0.24*(0.75 + 0.25*f.rr)*kk/0.9, sh = lanClamp(0.55 + 0.6*it.fc);
-        var o = lanClamp((a - f.th)/0.55); o = o*o*(3 - 2*o);
-        var dropped = dp > f.dt;
-        if (dropped && !f.fell) {
-          f.fell = true;
-          if (z.frames > 2 && o > 0.3 && z.parts.length < 220) {
-            var x = lanClamp((a - f.th - 0.4)/2.2 + Math.max(0, dp)*0.5);
-            z.parts.push({ x:it.q[0], y:it.q[1], vx:(hash01(f.rr*977 + z.frames)*2 - 1)*10, vy:-4, ang:f.rot, va:(hash01(f.rr*331 + z.frames) - 0.5)*5, col:lanCol(h.pal, x), fr:fr, t:0, ph:f.rot*3 });
+        var o = lanClamp((b - f.th)/0.45); o = o*o*(3 - 2*o);
+        // 色: 咲いた順(外側ほど先)に日がたった色へ。色の変わる番(age)で大きく進む
+        var age = lanClamp((g.state === "bloom" ? 0 : g.state === "age" ? g.age : 1)*0.85 + (1 - f.rr)*0.30*o);
+        var dropped = g.state === "scatter" && g.sc*1.15 > f.dt;
+        if (dropped) {
+          if (!f.fell) {
+            f.fell = true;
+            if (z.frames > 2 && z.parts.length < 400) {
+              var col = lanCol(h.pal, age), sd = hash01(f.rr*977 + z.nSpawn + f.phi);
+              z.parts.push({ x:it.q[0], y:it.q[1], vx:18 + 30*sd, vy:-10 - 14*hash01(f.phi*3.3 + 1), ang:f.rot, va:(sd - 0.5)*6, col:col, fr:fr, t:0, ph:f.rot*3 });
+            }
           }
+          return;
         }
-        if (dropped && f.rr > 0.8) return;   // 実になるのは内側のものだけ(本物も花の数より実は少ない)
-        var px = it.q[0], py = it.q[1];
-        if (dropped) { px += (hx - px)*0.45*berry; py += (hy - py)*0.45*berry; }   // 実の房は真ん中へ寄ってかたまる
-        cx.save(); cx.translate(px, py); cx.rotate(it.a); cx.scale(Math.max(0.25, Math.abs(it.fc)), 1);
-        if (dropped) {   // 花が落ちたあとの実: 緑 → 黒紫に熟す
-          var bpp = dp - f.dt, br = fr*(0.22 + 0.16*lanClamp(bpp/0.8)), ripe = lanClamp((bpp - 0.3)/1.0);
-          cx.globalAlpha = fade;
-          cx.fillStyle = hslS(lanMix([105,45,36], [285,30,17], ripe), lanMix([105,45,36], [285,30,17], ripe)[2]*(0.8 + 0.3*sh));
-          cx.beginPath(); cx.arc(0, 0, br, 0, Math.PI*2); cx.fill();
-          cx.fillStyle = "rgba(255,255,255," + (0.25*sh) + ")"; cx.beginPath(); cx.arc(-br*0.3, -br*0.3, br*0.3, 0, Math.PI*2); cx.fill();
-        } else {
-          var age = lanClamp((a - f.th - 0.4)/2.2 + Math.max(0, dp)*0.5), col = lanCol(h.pal, age);
-          if (o < 1) {   // つぼみ: 小さく濃いめの粒
-            var bc = lanCol(h.pal, 0);
-            cx.globalAlpha = grow*(1 - 0.85*o);
-            cx.fillStyle = hslS([(bc[0] + 350) % 360, Math.min(85, bc[1]), 0], bc[2]*0.58*(0.78 + 0.30*sh));
-            cx.beginPath(); cx.arc(0, 0, fr*0.42, 0, Math.PI*2); cx.fill();
-          }
-          if (o > 0.02) {   // 開いた花: 4枚の丸い花びら(1枚だけ少し大きい)+目
-            cx.globalAlpha = Math.min(1, o*1.4);
-            cx.rotate(f.rot);
-            var lr = fr*(0.20 + 0.30*o), ld = fr*(0.10 + 0.36*o);
-            cx.fillStyle = hslS(col, col[2]*(0.76 + 0.32*sh));
-            for (var k=0;k<4;k++){ var aa = k*Math.PI/2, big = k === 0 ? 1.15 : 1; cx.beginPath(); cx.arc(Math.cos(aa)*ld*big, Math.sin(aa)*ld*big, lr*big, 0, Math.PI*2); cx.fill(); }
-            var ei = age < 0.5 ? 0 : 1, ec = LAN_PAL[h.pal].e[ei];
-            cx.fillStyle = hslS(ec, ec[2]); cx.beginPath(); cx.arc(0, 0, fr*0.20*o, 0, Math.PI*2); cx.fill();
-            cx.fillStyle = "rgba(60,25,20,0.8)"; cx.beginPath(); cx.arc(0, 0, fr*0.06*o, 0, Math.PI*2); cx.fill();
-          }
+        var col2 = lanCol(h.pal, age);
+        cx.save(); cx.translate(it.q[0], it.q[1]); cx.rotate(it.a); cx.scale(Math.max(0.25, Math.abs(it.fc)), 1);
+        if (o < 1) {   // つぼみ: 小さく濃いめの粒
+          var bc = lanCol(h.pal, 0);
+          cx.globalAlpha = 1 - 0.85*o;
+          cx.fillStyle = hslS([(bc[0] + 350) % 360, Math.min(85, bc[1]), 0], bc[2]*0.62*(0.78 + 0.30*sh));
+          cx.beginPath(); cx.arc(0, 0, fr*0.42, 0, Math.PI*2); cx.fill();
+        }
+        if (o > 0.02) {   // 開いた花: 4枚の丸い花びら(1枚だけ少し大きい)+目
+          cx.globalAlpha = Math.min(1, o*1.4);
+          cx.rotate(f.rot);
+          var lr = fr*(0.20 + 0.30*o), ld = fr*(0.10 + 0.36*o);
+          cx.fillStyle = hslS(col2, col2[2]*(0.76 + 0.32*sh));
+          for (var k=0;k<4;k++){ var aa = k*Math.PI/2, big = k === 0 ? 1.15 : 1; cx.beginPath(); cx.arc(Math.cos(aa)*ld*big, Math.sin(aa)*ld*big, lr*big, 0, Math.PI*2); cx.fill(); }
+          var ec = LAN_PAL[h.pal].e[age < 0.5 ? 0 : 1];
+          cx.fillStyle = hslS(ec, ec[2]); cx.beginPath(); cx.arc(0, 0, fr*0.20*o, 0, Math.PI*2); cx.fill();
+          cx.fillStyle = "rgba(60,25,20,0.8)"; cx.beginPath(); cx.arc(0, 0, fr*0.06*o, 0, Math.PI*2); cx.fill();
         }
         cx.restore(); cx.globalAlpha = 1;
       });
+      cx.globalAlpha = 1;
     });
-    // 落ちていく花(ひらひら回りながら)
+    // 吐く息で舞い散る花(風に吹かれて横へ流れながら、ひらひら回って落ちる)
     z.parts = z.parts.filter(function(pp){
-      pp.t += dt; pp.vy = Math.min(pp.vy + 30*dt, 38); pp.x += (pp.vx + Math.sin(pp.t*2.2 + pp.ph)*14)*dt; pp.y += pp.vy*dt; pp.ang += pp.va*dt;
-      var al = 1 - pp.t/3.5;
-      if (al <= 0 || pp.y > H + 20) return false;
-      cx.save(); cx.translate(pp.x, pp.y); cx.rotate(pp.ang); cx.scale(1, 0.3 + 0.7*Math.abs(Math.cos(pp.t*1.7 + pp.ph)));
+      pp.t += dt; pp.vy = Math.min(pp.vy + 22*dt, 30); pp.vx *= (1 - 0.15*dt);
+      pp.x += (pp.vx + Math.sin(pp.t*2.0 + pp.ph)*16)*dt; pp.y += pp.vy*dt; pp.ang += pp.va*dt;
+      var al = Math.min(1, (4.5 - pp.t)/1.2);
+      if (al <= 0 || pp.y > H + 20 || pp.x > W + 30) return false;
+      cx.save(); cx.translate(pp.x, pp.y); cx.rotate(pp.ang); cx.scale(1, 0.3 + 0.7*Math.abs(Math.cos(pp.t*1.6 + pp.ph)));
       cx.globalAlpha = al; cx.fillStyle = hslS(pp.col, pp.col[2]*0.95);
-      var lr = pp.fr*0.45, ld = pp.fr*0.42;
+      var lr = pp.fr*0.50, ld = pp.fr*0.46;
       for (var k=0;k<4;k++){ var aa = k*Math.PI/2; cx.beginPath(); cx.arc(Math.cos(aa)*ld, Math.sin(aa)*ld, lr, 0, Math.PI*2); cx.fill(); }
+      cx.fillStyle = "hsla(50,100%,62%," + al + ")"; cx.beginPath(); cx.arc(0, 0, pp.fr*0.18, 0, Math.PI*2); cx.fill();
       cx.restore(); cx.globalAlpha = 1;
       return true;
     });
