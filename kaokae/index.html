@@ -24,7 +24,7 @@
   <button type="submit">ひらく</button>
   <div id="err"></div>
 </form>
-<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button>
+<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button><br><button id="mouth0" hidden></button>
 <input id="file" type="file" accept="video/*" hidden>
 <input id="expfile" type="file" accept="video/*" hidden>
 <div id="expBox" hidden>
@@ -229,15 +229,17 @@ function colorShift(x, y) {
 // 本人「それもオンオフできるように。目の感じや、頬を触ったら反映されるようにできない?」(2026-12-04)
 // → 口・目・手をそれぞれボタンで切り替える。選んだ方を覚えておく
 function makeToggle(id, key, onLabel, offLabel, defOn, onChange) {
-  const btn = document.getElementById(id), st = { on: defOn };
+  const btns = [].concat(id).map(i => document.getElementById(i)), st = { on: defOn };
   const saved = localStorage.getItem(key);
   if (saved) st.on = saved === "on";
-  const show = () => { btn.textContent = st.on ? onLabel : offLabel; };
+  const show = () => { for (const b of btns) b.textContent = st.on ? onLabel : offLabel; };
   show();
-  btn.onclick = () => { st.on = !st.on; localStorage.setItem(key, st.on ? "on" : "off"); show(); if (onChange) onChange(st.on); };
+  for (const b of btns) b.onclick = () => { st.on = !st.on; localStorage.setItem(key, st.on ? "on" : "off"); show(); if (onChange) onChange(st.on); };
   return st;
 }
-const OWNMOUTH = makeToggle("mouth", "kaokae_mouth2", "口: 自分の口(よく動く)", "口: AIの口", true);
+// 口ボタンは最初の画面にも置く(本人「動画の顔変えるやつ、口の部分変わってない。変えるか変えないか設定できるように」2026-12-07。
+// 最初の画面から書き出すと下のボタンが出ないので選べなかった)
+const OWNMOUTH = makeToggle(["mouth", "mouth0"], "kaokae_mouth2", "口: 自分の口(よく動く)", "口: AIの口", true);
 // 目は顔の印象を一番決めるので、自分の目にすると自分の顔に寄って見える。最初は切っておく
 const OWNEYES = makeToggle("eyes", "kaokae_eyes", "目: 自分の目(まばたき・視線)", "目: AIの目", false);
 // 手: 顔の前の手(頬を触る指など)を、AIの顔の上に出す。手さがしのぶん重いので最初は切っておく
@@ -550,7 +552,7 @@ async function main() {
   say("準備できた(" + gpuCheck + ")。カメラをつけるか、動画か写真を選んでね。");
   const go = document.getElementById("go"), pick0 = document.getElementById("pick0"), album0 = document.getElementById("album0");
   const exp0 = document.getElementById("exp0");
-  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = exp0.hidden = !on; };
+  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = exp0.hidden = document.getElementById("mouth0").hidden = !on; };
   startBtns(true);
   const video = document.getElementById("cam");
   const flipBtn = document.getElementById("flip"), player = document.getElementById("player");
