@@ -24,8 +24,12 @@
   <button type="submit">ひらく</button>
   <div id="err"></div>
 </form>
-<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button>
+<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button>
 <input id="file" type="file" accept="video/*" hidden>
+<input id="expfile" type="file" accept="video/*" hidden>
+<div id="expBox" hidden>
+  <button id="expGo" hidden></button><button id="expStop">やめる</button>
+</div>
 <input id="photos" type="file" accept="image/*" multiple hidden>
 <canvas id="out"></canvas>
 <div id="player" hidden>
@@ -36,7 +40,7 @@
   <button id="prev">◀ 前</button><span id="pno"></span><button id="next">次 ▶</button>
 </div>
 <div id="bar" hidden>
-  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><br>
+  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><button id="exp">🎬 書き出す</button><br>
   <button id="skin"></button>
   <button id="mouth"></button>
   <button id="eyes"></button>
@@ -46,6 +50,7 @@
   <button id="save">まとめて保存</button><button id="drop">すてる</button>
 </div>
 <video id="cam" playsinline muted hidden></video>
+<video id="xv" playsinline muted hidden></video>
 <script type="module">
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
@@ -55,7 +60,7 @@ const TEMPLATE = [[0.31556875, 0.4615741], [0.68262291, 0.4615741], [0.50009375,
                   [0.34947187, 0.8246919], [0.65343645, 0.8246919]].map(p => [p[0] * SIZE, p[1] * SIZE]);
 const MAX_FACES = 1;
 // スマホ(画面がせまい)は結果だけを大きく出す。?solo=1 でPCでも同じ見え方
-const SOLO = Math.min(innerWidth, innerHeight) < 600 || new URLSearchParams(location.search).has("solo");
+let SOLO = Math.min(innerWidth, innerHeight) < 600 || new URLSearchParams(location.search).has("solo");  // 書き出しの間だけ true にする
 const info = document.getElementById("info");
 const params = new URLSearchParams(location.search);
 const TEST = params.get("test");  // ?test=test.jpg で写真1枚を試す(確認用)
@@ -386,6 +391,7 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
 let camName = "-", MIRROR = false;
 let srcMode = "cam", fileURL = null;  // "cam"=カメラ / "file"=選んだ動画 / "photo"=選んだ写真(アルバム)
 let photoImg = null;  // アルバムで今見ている写真(読みこみ済み)
+let exporting = false;  // 動画の書き出し中(いつもの処理は休む)
 // ---- 動画の音(2026-12-05 本人「動画のやつに音もつけて」) ----
 // 動画の音を「スピーカー」と「録画用の音の線」の両方へ流す。iPhoneのSafariは動画から直接音を取り出せないので、
 // Web Audio で動画の音を受けて2つに分ける。音の準備はボタンを押した瞬間でないと許されない
@@ -405,9 +411,9 @@ function prepareAudio(v) {
 const audioOn = () => !!audioDest;
 // 処理に渡す絵: 動画ファイルが大きいときは長い辺1280まで縮めた絵にする(カメラはもともと1280x720)
 const small = document.createElement("canvas"), sctx = small.getContext("2d");
-function frameSource(v) {
+function frameSource(v, force) {
   const w = v.videoWidth || v.naturalWidth, h = v.videoHeight || v.naturalHeight, k = Math.min(1, 1280 / Math.max(w, h));
-  if (srcMode === "cam" || k === 1) return [v, w, h];
+  if ((srcMode === "cam" && !force) || k === 1) return [v, w, h];
   const sw = Math.round(w * k), sh = Math.round(h * k);
   if (small.width !== sw || small.height !== sh) { small.width = sw; small.height = sh; }
   sctx.drawImage(v, 0, 0, sw, sh);
@@ -543,7 +549,8 @@ async function main() {
   }
   say("準備できた(" + gpuCheck + ")。カメラをつけるか、動画か写真を選んでね。");
   const go = document.getElementById("go"), pick0 = document.getElementById("pick0"), album0 = document.getElementById("album0");
-  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = !on; };
+  const exp0 = document.getElementById("exp0");
+  const startBtns = on => { go.hidden = pick0.hidden = album0.hidden = exp0.hidden = !on; };
   startBtns(true);
   const video = document.getElementById("cam");
   const flipBtn = document.getElementById("flip"), player = document.getElementById("player");
@@ -684,7 +691,7 @@ async function main() {
     const loop = async () => {
       // カメラの切り替え中に1コマ失敗しても、止まらず次へ進む
       try {
-        const el = srcMode === "photo" ? photoImg : (video.videoWidth ? video : null);
+        const el = exporting ? null : srcMode === "photo" ? photoImg : (video.videoWidth ? video : null);  // 書き出し中は休む
         if (el) { const [s, w, h] = frameSource(el); await frame(s, w, h); }
         if (srcMode === "file" && !seeking && video.duration) seek.value = Math.round(video.currentTime / video.duration * 1000);
       } catch (e) { window.__log.push(String(e)); }
@@ -711,6 +718,144 @@ async function main() {
     startLoop();
   };
   setupBar(startCam, () => { facing = facing === "user" ? "environment" : "user"; return facing; });
+
+  // ---- 動画の書き出し(2026-12-07 本人「動画を選ぶ、ガーッと顔を変えたやつ作成し始める。それがそのまんま書き出される」) ----
+  // リアルタイムではなく、1コマずつ止めて顔を変えるので、重くてもコマ落ちしない。
+  // 1) 顔を変える: 動画を 1/30秒ずつ送って顔を変え、出来たコマを JPEG にしてページの中にためる(どこにも送らない)
+  // 2) 仕上げ: ためたコマを元の動画の時刻に合わせて画面に出しながら、元の音といっしょに録画する(動画の長さぶんかかる)。
+  //    iPhoneは「押した瞬間」でないと音つきで再生できないので、仕上げはボタンを押してから。音はスピーカーに出さない
+  // 出来た動画は「まとめて保存」にたまる。長い動画は最初の XMAX 秒だけ(ためるコマでスマホの空きが足りなくなるため)
+  const XFPS = 30, XMAX = 60;
+  const xv = document.getElementById("xv"), expInput = document.getElementById("expfile");
+  const expBox = document.getElementById("expBox"), expGo = document.getElementById("expGo"), expStop = document.getElementById("expStop");
+  const bar = document.getElementById("bar");
+  let xFrames = null, xStop = false, xURL = null, xDur = 0, xAudio = null, xKeep = null, xRec = null, xFail = "";
+  const openExport = () => expInput.click();  // iPhoneは押した瞬間でないと開けない
+  document.getElementById("exp0").onclick = openExport;
+  document.getElementById("exp").onclick = openExport;
+  const seekTo = t => new Promise(r => { xv.addEventListener("seeked", r, { once: true }); xv.currentTime = t; });
+  function endExport(text) {
+    exporting = false;
+    xFrames = null; xRec = null;
+    xv.pause(); xv.muted = true;
+    expBox.hidden = true; expGo.hidden = true; expGo.disabled = false;
+    if (xKeep) {  // 書き出しの前の見え方に戻す
+      SOLO = xKeep.SOLO; MIRROR = xKeep.MIRROR; out.width = xKeep.w; out.height = xKeep.h;
+      xKeep = null;
+      finder.setOptions({ numFaces: MAX_FACES }).catch(() => {});
+    }
+    shift[0] = shift[1] = shift[2] = 0;
+    if (looping) bar.hidden = false; else startBtns(true);
+    say(text);
+  }
+  async function startExport(f) {
+    if (exporting) return;
+    exporting = true; xStop = false; xFrames = [];
+    startBtns(false); bar.hidden = true;
+    expBox.hidden = false; expGo.hidden = true;
+    say("動画を読みこみ中…");
+    if (xURL) URL.revokeObjectURL(xURL);
+    xURL = URL.createObjectURL(f);
+    xv.muted = true; xv.src = xURL;
+    try {
+      await new Promise((ok, ng) => { xv.onloadeddata = ok; xv.onerror = () => ng(new Error("読めない")); });
+    } catch (e) { endExport("この動画は読みこめませんでした。"); return; }
+    xDur = Math.min(xv.duration || 0, XMAX);
+    const N = Math.max(1, Math.floor(xDur * XFPS));
+    xKeep = { SOLO, MIRROR, w: out.width, h: out.height };
+    SOLO = true; MIRROR = false;
+    // 書き出しはPC版と同じく、写っている顔を全部(4人まで)変える。いつもの画面は1人のまま(軽さのため)
+    try { await finder.setOptions({ numFaces: 4 }); } catch (e) { window.__log.push("4人: " + e); }
+    const [, w, h] = frameSource(xv, true);
+    out.width = w; out.height = h;
+    shift[0] = shift[1] = shift[2] = 0;
+    const t0 = performance.now();
+    for (let i = 0; i < N; i++) {
+      if (xStop) { endExport("やめました。"); return; }
+      const ta = performance.now();
+      await seekTo(i / XFPS);
+      const tb = performance.now();
+      const [s, w2, h2] = frameSource(xv, true);
+      await frame(s, w2, h2);
+      const tc = performance.now();
+      // JPEGにするのは1コマ0.2秒以上かかるので待たない(toBlob は呼んだ時の絵を写し取るので、次のコマを描いてよい)。
+      // 待ちが溜まりすぎないよう、6つ前のコマが出来るまでは待つ
+      xFrames.push(new Promise(r => out.toBlob(r, "image/jpeg", 0.9)));
+      if (i >= 6) await xFrames[i - 6];
+      if (DEBUG) { const T = window.__xt = window.__xt || { seek: 0, frame: 0, jpeg: 0, n: 0, faces: 0 }; T.seek += tb - ta; T.frame += tc - tb; T.jpeg += performance.now() - tc; T.n++; T.faces += window.__frame.fives.length; }
+      const sp = (i + 1) / ((performance.now() - t0) / 1000);
+      say(`書き出し 1/2: 顔を変えています ${i + 1} / ${N} コマ(のこり約${Math.ceil((N - i - 1) / sp)}秒)` +
+          ((xv.duration || 0) > XMAX ? ` ・ 長いので最初の${XMAX}秒だけ` : ""));
+    }
+    xFrames = await Promise.all(xFrames);
+    expGo.textContent = `🎬 仕上げる(約${Math.ceil(xDur)}秒・音つき)`;
+    expGo.hidden = false;
+    say("顔を変え終わりました。「仕上げる」を押すと、音をつけて動画にします(画面はそのままで待ってね)");
+  }
+  expInput.onchange = () => {
+    const f = expInput.files[0];
+    expInput.value = "";
+    if (f) startExport(f).catch(e => { window.__log.push(String(e)); endExport("[失敗] " + e.message); });
+  };
+  expStop.onclick = () => {
+    xStop = true;
+    if (xRec) { xRec.stop(); return; }  // 仕上げ中 → 止めてすてる
+    if (!expGo.hidden) endExport("やめました。");  // 仕上げ待ち
+  };
+  expGo.onclick = () => {
+    if (!xFrames || !xFrames.length || xRec) return;
+    expGo.disabled = true;
+    const type = ["video/mp4", "video/webm;codecs=vp9", "video/webm"]
+      .find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t));
+    if (!type || !view.captureStream) { endExport("このブラウザでは動画を作れません。"); return; }
+    const stream = view.captureStream(XFPS);
+    // 音: 書き出し用の動画の音を、録画の線だけへ流す(スピーカーには出さない)
+    try {
+      if (!xAudio) {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const node = ctx.createMediaElementSource(xv), dest = ctx.createMediaStreamDestination();
+        node.connect(dest);
+        xAudio = { ctx, dest };
+      }
+      if (xAudio.ctx.state !== "running") xAudio.ctx.resume();
+      xAudio.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+      xv.muted = false;
+    } catch (e) { window.__log.push("書き出しの音: " + e); xv.muted = true; }
+    const chunks = [];
+    const rec = xRec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6000000 });
+    rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+    rec.onstop = () => {
+      if (!xStop && chunks.length) {
+        offerSave(new Blob(chunks, { type: type.split(";")[0] }), stamp() + (type.startsWith("video/mp4") ? ".mp4" : ".webm"));
+        endExport("できました。「まとめて保存」で保存してね。");
+      } else endExport(xFail || "やめました。");
+    };
+    xFail = "";
+    xv.currentTime = 0;
+    const p = xv.play();  // 押した瞬間に再生を始める(iPhoneの決まり)
+    rec.start(1000);
+    const cache = new Map();
+    const get = k => { if (!cache.has(k)) cache.set(k, createImageBitmap(xFrames[k])); return cache.get(k); };
+    let last = -1;
+    const tick = async () => {
+      if (!xRec || xStop) return;
+      if (xv.ended || xv.currentTime >= xDur) { xRec = null; xv.pause(); rec.stop(); return; }
+      const k = Math.min(xFrames.length - 1, Math.floor(xv.currentTime * XFPS));
+      if (k !== last) {
+        last = k;
+        try {
+          const bm = await get(k);
+          vctx.drawImage(bm, 0, 0);
+        } catch (e) { window.__log.push("仕上げ: " + e); }
+        for (const [j, b] of cache) if (j < k) { b.then(x => x.close()).catch(() => {}); cache.delete(j); }
+        for (let j = k + 1; j <= k + 4 && j < xFrames.length; j++) get(j);  // 先読み
+      }
+      say(`書き出し 2/2: 仕上げ中 ${Math.floor(xv.currentTime)} / ${Math.ceil(xDur)} 秒(画面はそのままで)`);
+      requestAnimationFrame(tick);
+    };
+    Promise.resolve(p).then(tick, e => { xRec = null; xStop = true; rec.stop(); window.__log.push("仕上げの再生: " + e); xFail = "再生できませんでした。もう一度「書き出す」からやり直してください。"; });
+  };
+  if (DEBUG) { window.__export = f => startExport(f); window.__pending = () => pending; }  // 確認用
 }
 main().catch(e => { say("[失敗] " + e.message + " — この画面をClaudeに送ってください"); window.__log.push(String(e)); });
 </script>
