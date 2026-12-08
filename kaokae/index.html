@@ -78,11 +78,7 @@ let modelBytes = null;  // 合言葉でほどいたAIのファイル
 const FACES = [
   { file: "student", label: "顔: 1(前の顔)" },
   { file: "student_v2", label: "顔: 2(3枚の平均・12/07)" },
-  { file: "student_v3", label: "顔: 3(1枚・12/07)" },
-  { file: "student_v4", label: "顔: 4(1枚・短縮版・12/08)" },
-  { file: "student_v5", label: "顔: 5(110534・短縮版・12/08)" },
-  { file: "student_v6", label: "顔: 6(110631・短縮版・12/08)" },
-];
+  { file: "student_v3", label: "顔: 3(1枚・12/07)" },];
 let FACE = 0;
 try { FACE = Math.min(FACES.length - 1, Math.max(0, +(localStorage.getItem("kaokae_face") || 0))); } catch (e) {}
 async function decryptModel(pw, buf) {
