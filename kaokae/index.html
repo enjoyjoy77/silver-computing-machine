@@ -9,7 +9,7 @@
   body { margin: 0; background: #111; color: #eee; font-family: sans-serif; text-align: center; }
   #out { max-width: 100vw; max-height: 78vh; display: block; margin: 0 auto; }
   #info { padding: 6px; font-size: 14px; }
-  button { font-size: 18px; padding: 10px 24px; margin: 10px; }
+  button, #face0 { font-size: 18px; padding: 10px 24px; margin: 10px; }
   #bar button, #saved button { font-size: 16px; padding: 8px 14px; margin: 4px; }
   #rec.on { background: #c22; color: #fff; }
   #player button, #albumNav button { font-size: 16px; padding: 8px 14px; margin: 4px; }
@@ -24,7 +24,7 @@
   <button type="submit">ひらく</button>
   <div id="err"></div>
 </form>
-<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button><br><button id="mouth0" hidden></button><button id="face0" hidden></button>
+<button id="go" hidden>カメラをつける</button><button id="pick0" hidden>🎞 動画を選ぶ</button><button id="album0" hidden>🖼 写真を選ぶ</button><button id="exp0" hidden>🎬 動画を書き出す</button><br><button id="mouth0" hidden></button><select id="face0" hidden></select>
 <input id="file" type="file" accept="video/*" hidden>
 <input id="expfile" type="file" accept="video/*" hidden>
 <div id="expBox" hidden>
@@ -563,9 +563,10 @@ async function main() {
   const go = document.getElementById("go"), pick0 = document.getElementById("pick0"), album0 = document.getElementById("album0");
   const exp0 = document.getElementById("exp0");
   const face0 = document.getElementById("face0");
-  face0.textContent = FACES[FACE].label;
-  face0.onclick = () => {
-    try { localStorage.setItem("kaokae_face", String((FACE + 1) % FACES.length)); } catch (e) {}
+  // 一覧から直接えらぶ(本人「1つずつ押して進めるのは手間」12-08)
+  FACES.forEach((f, i) => face0.add(new Option(f.label, i, false, i === FACE)));
+  face0.onchange = () => {
+    try { localStorage.setItem("kaokae_face", face0.value); } catch (e) {}
     say("顔を切り替えています…");
     location.reload();
   };
