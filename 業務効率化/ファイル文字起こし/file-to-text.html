@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ファイル → テキスト</title>
+<script src="../../libs/jszip.min.js"></script>
+<script src="../../libs/xlsx.full.min.js"></script>
+<script src="../../libs/pdf.min.js"></script>
+<style>
+  /* フォントは端末内のものを使用（ネット接続不要） */
+  :root {
+    --bg: #0e0f14; --surface: #16171e; --surface2: #1e2029; --border: #2a2c38;
+    --text: #e2e4ed; --text-dim: #6b6f82; --accent: #6c8aff; --green: #4ade80; --red: #ff8a8a;
+    --radius: 10px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Noto Sans JP', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI', 'Meiryo', sans-serif;
+    background: var(--bg); color: var(--text); min-height: 100vh;
+  }
+  header {
+    display: flex; align-items: center; gap: 10px; padding: 12px 20px;
+    border-bottom: 1px solid var(--border); background: var(--surface);
+    position: sticky; top: 0; z-index: 5;
+  }
+  .logo-icon {
+    width: 28px; height: 28px; border-radius: 7px; display: grid; place-items: center; font-size: 14px;
+    background: linear-gradient(135deg, var(--accent), #a78bfa); flex-shrink: 0;
+  }
+  .logo { font-weight: 700; font-size: 15px; margin-right: auto; }
+  .logo small { font-weight: 400; font-size: 11px; color: var(--text-dim); margin-left: 6px; }
+  .btn {
+    background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px;
+    padding: 7px 14px; font-size: 13px; cursor: pointer; font-family: inherit; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { border-color: var(--accent); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .btn.small { padding: 4px 10px; font-size: 12px; }
+  main { max-width: 900px; margin: 0 auto; padding: 18px 16px 60px; display: flex; flex-direction: column; gap: 14px; }
+
+  #drop {
+    border: 2px dashed var(--border); border-radius: var(--radius); background: var(--surface);
+    padding: 32px 20px; text-align: center;
+  }
+  #drop.over { border-color: var(--accent); background: var(--surface2); }
+  #drop h2 { font-size: 16px; margin-bottom: 8px; }
+  #drop p { font-size: 12px; color: var(--text-dim); line-height: 1.9; }
+  #drop .pick { display: flex; gap: 8px; justify-content: center; margin-top: 14px; flex-wrap: wrap; }
+
+  .opts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); align-items: center; }
+  .opts select { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; font-family: inherit; }
+  .opts label { display: flex; gap: 5px; align-items: center; }
+
+  #progress { display: none; }
+  #progress .txt { font-size: 12px; color: var(--accent); margin-bottom: 6px; }
+  #progress .track { height: 6px; background: var(--surface2); border-radius: 3px; overflow: hidden; }
+  #progress .fill { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+
+  #bulk { display: none; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #bulk .info { font-size: 12px; color: var(--text-dim); margin-right: auto; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+  .card-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  .card-head .name { font-weight: 700; font-size: 13px; word-break: break-all; }
+  .card-head .meta { font-size: 11px; color: var(--text-dim); margin-right: auto; }
+  .card-head .tag { font-size: 10px; padding: 1px 7px; border-radius: 10px; background: var(--surface2); color: var(--text-dim); }
+  .card pre {
+    max-height: 260px; overflow: auto; padding: 12px; font-size: 12px; line-height: 1.7;
+    white-space: pre-wrap; word-break: break-all; font-family: 'Yu Gothic UI', 'Meiryo', monospace;
+  }
+  .card .note { font-size: 11px; color: #fbbf24; padding: 8px 12px 0; }
+
+  #failed { display: none; background: var(--surface); border: 1px solid #5a2a2a; border-radius: var(--radius); padding: 12px; }
+  #failed h3 { font-size: 13px; color: var(--red); margin-bottom: 8px; }
+  #failed li { font-size: 12px; color: var(--text-dim); margin-left: 18px; line-height: 1.8; }
+  .badge { display: inline-block; font-size: 11px; color: var(--green); border: 1px solid rgba(74,222,128,.3); border-radius: 20px; padding: 1px 9px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo-icon">📄</div>
+  <div class="logo">ファイル → テキスト<small>中身の文字をまとめて取り出す</small></div>
+  <button class="btn small" id="btnClear" disabled>全部消す</button>
+</header>
+
+<main>
+  <div id="drop">
+    <h2>ファイルかフォルダをここにドロップ</h2>
+    <p>
+      Excel（xlsx / xlsm / xlsb / xls / ods）・CSV / TSV / txt<br>
+      Word（docx / doc）・PowerPoint（pptx / pptm）・PDF・一太郎（jtd / $td）<br>
+      <span class="badge">ファイルは外に送らない。ぜんぶこのブラウザの中で処理</span>
+    </p>
+    <div class="pick">
+      <button class="btn primary" id="btnFiles">ファイルを選ぶ</button>
+      <button class="btn" id="btnFolder">フォルダを選ぶ</button>
+    </div>
+    <input type="file" id="inFiles" multiple hidden>
+    <input type="file" id="inFolder" webkitdirectory multiple hidden>
+  </div>
+
+  <div class="opts">
+    <label>表の区切り
+      <select id="optSep">
+        <option value="tab">タブ</option>
+        <option value="comma">カンマ</option>
+        <option value="space">スペース</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="optEmpty" checked> 空の行は飛ばす</label>
+  </div>
+
+  <div id="progress"><div class="txt"></div><div class="track"><div class="fill"></div></div></div>
+
+  <div id="bulk">
+    <span class="info"></span>
+    <button class="btn small" id="btnBulkCopy">📋 全件まとめてコピー</button>
+    <button class="btn small" id="btnBulkSave">💾 全件まとめて保存</button>
+  </div>
+
+  <div id="list"></div>
+
+  <div id="failed"><h3>読めなかったファイル</h3><ul></ul></div>
+</main>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc = '../../libs/pdf.worker.min.js';
+
+var $ = function (id) { return document.getElementById(id); };
+var results = [];   // {id, name, text, note, tag}
+var failed = [];    // {name, reason}
+var queue = [];
+var busy = false;
+var total = 0, done = 0, seq = 0;
+
+var EXT = {
+  sheet: ['xlsx', 'xlsm', 'xlsb', 'xls', 'ods'],
+  plain: ['csv', 'tsv', 'txt', 'md', 'json', 'log'],
+  docx: ['docx', 'docm'],
+  pptx: ['pptx', 'pptm'],
+  pdf: ['pdf'],
+  binword: ['doc', 'jtd', '$td', 'jtt']
+};
+function kindOf(name) {
+  var m = name.toLowerCase().match(/\.([^.]+)$/);
+  if (!m) return null;
+  for (var k in EXT) if (EXT[k].indexOf(m[1]) >= 0) return k;
+  return null;
+}
+
+// ─── 入力 ───
+$('btnFiles').onclick = function () { $('inFiles').click(); };
+$('btnFolder').onclick = function () { $('inFolder').click(); };
+$('inFiles').onchange = function (e) { addFiles(Array.from(e.target.files)); e.target.value = ''; };
+$('inFolder').onchange = function (e) { addFiles(Array.from(e.target.files)); e.target.value = ''; };
+
+var drop = $('drop');
+['dragenter', 'dragover'].forEach(function (t) {
+  document.addEventListener(t, function (e) { e.preventDefault(); drop.classList.add('over'); });
+});
+['dragleave', 'drop'].forEach(function (t) {
+  document.addEventListener(t, function (e) { e.preventDefault(); if (t === 'drop' || e.target === drop) drop.classList.remove('over'); });
+});
+document.addEventListener('drop', async function (e) {
+  var items = e.dataTransfer.items;
+  var files = [];
+  if (items && items.length && items[0].webkitGetAsEntry) {
+    var entries = [];
+    for (var i = 0; i < items.length; i++) { var en = items[i].webkitGetAsEntry(); if (en) entries.push(en); }
+    for (var j = 0; j < entries.length; j++) await walk(entries[j], '', files);
+  } else {
+    files = Array.from(e.dataTransfer.files);
+  }
+  addFiles(files);
+});
+
+function walk(entry, path, out) {
+  return new Promise(function (resolve) {
+    if (entry.isFile) {
+      entry.file(function (f) { f._path = path + f.name; out.push(f); resolve(); }, function () { resolve(); });
+    } else if (entry.isDirectory) {
+      var reader = entry.createReader();
+      var all = [];
+      (function readMore() {
+        reader.readEntries(async function (ents) {
+          if (!ents.length) {
+            for (var i = 0; i < all.length; i++) await walk(all[i], path + entry.name + '/', out);
+            resolve();
+          } else { all = all.concat(Array.from(ents)); readMore(); }
+        }, function () { resolve(); });
+      })();
+    } else resolve();
+  });
+}
+
+function addFiles(files) {
+  files.forEach(function (f) {
+    var name = f._path || f.webkitRelativePath || f.name;
+    if (/(^|\/)(~\$|\.)/.test(name)) return; // 一時ファイル・隠しファイルは無視
+    if (!kindOf(f.name)) { failed.push({ name: name, reason: '対応していない形式' }); return; }
+    queue.push({ file: f, name: name });
+    total++;
+  });
+  renderFailed();
+  run();
+}
+
+// ─── キュー処理（1件ずつ） ───
+async function run() {
+  if (busy) return;
+  busy = true;
+  $('progress').style.display = 'block';
+  while (queue.length) {
+    var job = queue.shift();
+    setProgress('読み込み中… ' + job.name);
+    try {
+      var r = await extract(job.file);
+      if (!r.text.trim()) throw new Error('文字が見つからない（画像だけのPDFなど）');
+      results.push({ id: ++seq, name: job.name, text: r.text, note: r.note || '', tag: r.tag });
+      renderCard(results[results.length - 1]);
+    } catch (err) {
+      failed.push({ name: job.name, reason: err.message || String(err) });
+      renderFailed();
+    }
+    done++;
+    setProgress();
+    await new Promise(function (r) { setTimeout(r, 0); });
+  }
+  busy = false;
+  setProgress('完了：' + results.length + '件 読めた' + (failed.length ? ' ／ ' + failed.length + '件 読めなかった' : ''));
+  updateBulk();
+}
+
+function setProgress(msg) {
+  if (msg) document.querySelector('#progress .txt').textContent = msg + '（' + done + ' / ' + total + '）';
+  document.querySelector('#progress .fill').style.width = (total ? done / total * 100 : 0) + '%';
+}
+
+// ─── 抽出 ───
+async function extract(file) {
+  var kind = kindOf(file.name);
+  var buf = await file.arrayBuffer();
+  if (kind === 'sheet') return { text: fromSheet(XLSX.read(buf, { type: 'array' })), tag: 'Excel' };
+  if (kind === 'plain') {
+    var t = decodeText(new Uint8Array(buf));
+    if (/\.(csv|tsv)$/i.test(file.name)) {
+      var wb = XLSX.read(t, { type: 'string', FS: /\.tsv$/i.test(file.name) ? '\t' : ',' });
+      return { text: fromSheet(wb, true), tag: 'CSV' };
+    }
+    return { text: t, tag: 'テキスト' };
+  }
+  if (kind === 'docx') return { text: await fromDocx(buf), tag: 'Word' };
+  if (kind === 'pptx') return { text: await fromPptx(buf), tag: 'PowerPoint' };
+  if (kind === 'pdf') return { text: await fromPdf(buf), tag: 'PDF' };
+  if (kind === 'binword') return fromBinary(new Uint8Array(buf), file.name);
+  throw new Error('対応していない形式');
+}
+
+function sepChar() { var v = $('optSep').value; return v === 'comma' ? ',' : v === 'space' ? ' ' : '\t'; }
+function skipEmpty() { return $('optEmpty').checked; }
+
+function fromSheet(wb, single) {
+  var out = [];
+  wb.SheetNames.forEach(function (sn) {
+    var rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: false, defval: '', blankrows: !skipEmpty() });
+    var lines = rows.map(function (r) {
+      var cells = r.map(function (c) { return String(c).replace(/\r?\n/g, ' '); });
+      while (cells.length && cells[cells.length - 1] === '') cells.pop();
+      return cells.join(sepChar());
+    });
+    if (skipEmpty()) lines = lines.filter(function (l) { return l.replace(/[\t, ]/g, '') !== ''; });
+    if (single) out.push(lines.join('\n'));
+    else out.push('【シート：' + sn + '】\n' + (lines.join('\n') || '(空)'));
+  });
+  return out.join('\n\n');
+}
+
+function decodeText(bytes) {
+  if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return new TextDecoder('utf-8').decode(bytes.subarray(3));
+  if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+  catch (e) { return new TextDecoder('shift_jis').decode(bytes); }
+}
+
+function xmlText(node, paraTag) {
+  // w:p / a:p 単位で改行、w:tab は タブ、w:br は改行
+  var out = [];
+  var paras = node.getElementsByTagName(paraTag);
+  for (var i = 0; i < paras.length; i++) {
+    var s = '';
+    var walker = document.createTreeWalker(paras[i], NodeFilter.SHOW_ELEMENT);
+    var n;
+    while ((n = walker.nextNode())) {
+      var ln = n.localName;
+      if (ln === 't') s += n.textContent;
+      else if (ln === 'tab') s += '\t';
+      else if (ln === 'br' || ln === 'cr') s += '\n';
+    }
+    out.push(s);
+  }
+  return out;
+}
+
+async function fromDocx(buf) {
+  var zip = await JSZip.loadAsync(buf);
+  var parts = ['word/document.xml'];
+  Object.keys(zip.files).forEach(function (p) { if (/^word\/(header|footer|footnotes|endnotes)\d*\.xml$/.test(p)) parts.push(p); });
+  var out = [];
+  for (var i = 0; i < parts.length; i++) {
+    var f = zip.file(parts[i]);
+    if (!f) continue;
+    var doc = new DOMParser().parseFromString(await f.async('string'), 'application/xml');
+    var lines = xmlText(doc, 'w:p');
+    if (!lines.length) lines = xmlText(doc, 'p');
+    if (skipEmpty()) lines = lines.filter(function (l) { return l.trim(); });
+    if (!lines.length) continue;
+    if (i === 0) out.push(lines.join('\n'));
+    else out.push('【' + parts[i].replace(/^word\/|\.xml$/g, '') + '】\n' + lines.join('\n'));
+  }
+  return out.join('\n\n');
+}
+
+async function fromPptx(buf) {
+  var zip = await JSZip.loadAsync(buf);
+  var slides = Object.keys(zip.files).filter(function (p) { return /^ppt\/slides\/slide\d+\.xml$/.test(p); })
+    .sort(function (a, b) { return parseInt(a.match(/(\d+)\.xml/)[1]) - parseInt(b.match(/(\d+)\.xml/)[1]); });
+  var out = [];
+  for (var i = 0; i < slides.length; i++) {
+    var doc = new DOMParser().parseFromString(await zip.file(slides[i]).async('string'), 'application/xml');
+    var lines = xmlText(doc, 'a:p');
+    if (skipEmpty()) lines = lines.filter(function (l) { return l.trim(); });
+    var num = slides[i].match(/(\d+)\.xml/)[1];
+    var notes = zip.file('ppt/notesSlides/notesSlide' + num + '.xml');
+    var nl = [];
+    if (notes) {
+      var nd = new DOMParser().parseFromString(await notes.async('string'), 'application/xml');
+      nl = xmlText(nd, 'a:p').filter(function (l) { return l.trim() && !/^\d+$/.test(l.trim()); });
+    }
+    out.push('----- スライド ' + (i + 1) + ' -----\n' + (lines.join('\n') || '(文字なし)') + (nl.length ? '\n［ノート］' + nl.join('\n') : ''));
+  }
+  return out.join('\n\n');
+}
+
+function buildPageText(items) {
+  var lines = [], lastY = null, buf = '';
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i];
+    if (!it.str) continue;
+    var y = it.transform[5];
+    if (lastY !== null && Math.abs(y - lastY) > 3) { lines.push(buf); buf = ''; }
+    buf += it.str;
+    if (it.hasEOL) { lines.push(buf); buf = ''; lastY = null; } else lastY = y;
+  }
+  if (buf) lines.push(buf);
+  if (skipEmpty()) lines = lines.filter(function (l) { return l.trim(); });
+  return lines.join('\n');
+}
+
+async function fromPdf(buf) {
+  var pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+  var parts = [], any = false;
+  for (var p = 1; p <= pdf.numPages; p++) {
+    var page = await pdf.getPage(p);
+    var text = buildPageText((await page.getTextContent()).items).trim();
+    if (text) any = true;
+    parts.push('----- ' + p + 'ページ -----\n' + (text || '(このページには文字が入っていません)'));
+  }
+  if (!any) throw new Error('文字が入っていないPDF（スキャン画像だけ）');
+  return parts.join('\n\n');
+}
+
+// .doc / 一太郎：仕様が非公開 or 古い形式なので、読める文字の並びを拾う
+function fromBinary(bytes, name) {
+  function runs(text) {
+    return text.split(/[\u0000-\u0008\u000B\u000C\u000E-\u001F�]+/)
+      .map(function (s) { return s.replace(/\s+/g, ' ').trim(); })
+      .filter(function (s) { return s.length >= 2; });
+  }
+  function jaScore(list) {
+    var n = 0;
+    list.forEach(function (s) { var m = s.match(/[぀-ヿ]/g); if (m) n += m.length; });
+    return n;
+  }
+  var cands = [
+    { enc: 'UTF-16 LE', list: runs(new TextDecoder('utf-16le').decode(bytes)) },
+    { enc: 'UTF-16 LE', list: runs(new TextDecoder('utf-16le').decode(bytes.subarray(1))) },
+    { enc: 'Shift_JIS', list: runs(new TextDecoder('shift_jis').decode(bytes)) }
+  ];
+  cands.forEach(function (c) { c.score = jaScore(c.list); });
+  cands.sort(function (a, b) { return b.score - a.score; });
+  var best = cands[0];
+  var body = [], noise = [];
+  best.list.forEach(function (s) {
+    // ひらがな・カタカナを含む＝本文。含まない漢字だけの短い列やバイナリっぽい列はノイズ扱い
+    if (/[぀-ヿ]/.test(s)) body.push(s);
+    else if (/^[\x20-\x7E]+$/.test(s) && /[a-zA-Z]{3,}/.test(s) && s.length >= 4) body.push(s);
+    else noise.push(s);
+  });
+  if (!body.length) throw new Error('本文らしい文字が見つからない');
+  var isDoc = /\.doc$/i.test(name);
+  return {
+    text: body.join('\n') + (noise.length ? '\n\n── 文字化けかノイズの可能性 ──\n' + noise.slice(0, 200).join('\n') : ''),
+    note: '※ 推測で拾った結果（' + best.enc + '）。抜けや余計な文字が混ざることがある。' + (isDoc ? '確実なのは Word で .docx に保存し直してから読むこと。' : ''),
+    tag: isDoc ? 'Word(旧)' : '一太郎'
+  };
+}
+
+// ─── 表示 ───
+function lineCount(t) { return t.split('\n').filter(function (l) { return l.trim(); }).length; }
+
+function renderCard(r) {
+  var card = document.createElement('div');
+  card.className = 'card';
+  card.id = 'card' + r.id;
+  card.innerHTML =
+    '<div class="card-head"><span class="tag"></span><span class="name"></span>' +
+    '<span class="meta"></span>' +
+    '<button class="btn small" data-a="copy">コピー</button>' +
+    '<button class="btn small" data-a="save">保存</button>' +
+    '<button class="btn small" data-a="del">✕</button></div>' +
+    (r.note ? '<div class="note"></div>' : '') + '<pre></pre>';
+  card.querySelector('.tag').textContent = r.tag;
+  card.querySelector('.name').textContent = r.name;
+  card.querySelector('.meta').textContent = lineCount(r.text).toLocaleString() + '行 ／ ' + r.text.length.toLocaleString() + '文字';
+  if (r.note) card.querySelector('.note').textContent = r.note;
+  card.querySelector('pre').textContent = r.text.length > 30000 ? r.text.slice(0, 30000) + '\n\n…（プレビューはここまで。コピー・保存は全文）' : r.text;
+  card.onclick = function (e) {
+    var a = e.target.dataset && e.target.dataset.a;
+    if (a === 'copy') copy(r.text, e.target, 'コピー');
+    if (a === 'save') save(r.name.split('/').pop().replace(/\.[^.]+$/, '') + '_テキスト.txt', r.text);
+    if (a === 'del') { results = results.filter(function (x) { return x.id !== r.id; }); card.remove(); updateBulk(); }
+  };
+  $('list').appendChild(card);
+  updateBulk();
+}
+
+function renderFailed() {
+  var box = $('failed');
+  box.style.display = failed.length ? 'block' : 'none';
+  var ul = box.querySelector('ul');
+  ul.innerHTML = '';
+  failed.forEach(function (f) {
+    var li = document.createElement('li');
+    li.textContent = f.name + ' … ' + f.reason;
+    ul.appendChild(li);
+  });
+  $('btnClear').disabled = !(results.length || failed.length);
+}
+
+function updateBulk() {
+  $('bulk').style.display = results.length >= 2 ? 'flex' : 'none';
+  $('bulk').querySelector('.info').textContent = results.length + '件';
+  $('btnClear').disabled = !(results.length || failed.length);
+}
+
+function combined() {
+  return results.map(function (r) {
+    return '========== ' + r.name + '（' + lineCount(r.text) + '行） ==========\n' + r.text;
+  }).join('\n\n');
+}
+
+$('btnBulkCopy').onclick = function () { copy(combined(), this, '📋 全件まとめてコピー'); };
+$('btnBulkSave').onclick = function () { save('まとめ_テキスト.txt', combined()); };
+$('btnClear').onclick = function () {
+  if (busy) return;
+  results = []; failed = []; total = 0; done = 0;
+  $('list').innerHTML = '';
+  $('progress').style.display = 'none';
+  renderFailed(); updateBulk();
+};
+
+async function copy(text, btn, label) {
+  try { await navigator.clipboard.writeText(text); }
+  catch (e) {
+    var ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); ta.remove();
+  }
+  btn.textContent = '✅ コピーした';
+  setTimeout(function () { btn.textContent = label; }, 1800);
+}
+
+function save(name, text) {
+  // BOM付きUTF-8：メモ帳で開いても文字化けしない
+  var blob = new Blob([new Uint8Array([0xEF, 0xBB, 0xBF]), text], { type: 'text/plain;charset=utf-8' });
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+}
+</script>
+</body>
+</html>
