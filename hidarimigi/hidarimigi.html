@@ -45,7 +45,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev1</div>
+<div id="rev">rev2</div>
 
 <!-- はじめての注意 -->
 <section class="screen" id="sNotice">
@@ -72,6 +72,18 @@
   </div>
   <button class="big" id="btnStart">はじめる</button>
   <button class="ghost" id="btnTrial">お試し(10秒だけ)</button>
+  <details class="card" id="padCard">
+    <summary>コントローラーで震わせる(PCのChrome)</summary>
+    <p class="sub">左手と右手に Joy-Con を1本ずつ持つと、光が端に来るたびに、その側が震えます。初代 Joy-Con と Joy-Con 2 のどちらでも、まぜても使えます。</p>
+    <p id="padStatus">左: なし / 右: なし</p>
+    <p id="padMsg" class="sub"></p>
+    <button class="ghost" id="btnJC1">Joy-Con(初代)をつなぐ</button>
+    <button class="ghost" id="btnJC2">Joy-Con 2 をつなぐ</button>
+    <button class="ghost" id="btnPadTest">左右を試す</button>
+    <label class="row">振動の強さ <input type="range" id="rumble" min="0.2" max="1" step="0.1"><span id="rumbleV"></span></label>
+    <label class="row">Joy-Con 2 の震わせ方 <select id="jc2mode"><option value="hd">ふつう</option><option value="preset">予備(ふつうで震えないとき)</option></select></label>
+    <p class="sub">1本ずつ「つなぐ」を押します。つなぎ方は つかいかた.txt に書いてあります。</p>
+  </details>
   <details class="card">
     <summary>設定</summary>
     <label class="row">速さ <input type="range" id="speed" min="0.4" max="1.6" step="0.1"><span id="speedV"></span></label>
@@ -133,7 +145,7 @@
   var KEY = "hidarimigi_v1";
   var COLORS = ["#7fb8ff","#8fe3b0","#ffd27f","#ff9ec4","#ffffff"];
   var REST_SEC = 10;
-  var defaults = { agreed:false, speed:0.8, width:80, setSec:30, sets:4, sound:true, color:COLORS[0], history:[] };
+  var defaults = { agreed:false, speed:0.8, width:80, setSec:30, sets:4, sound:true, color:COLORS[0], history:[], rumble:0.6, jc2mode:"hd" };
   var st;
   try { st = Object.assign({}, defaults, JSON.parse(localStorage.getItem(KEY) || "{}")); }
   catch (e) { st = Object.assign({}, defaults); alert("前回の設定を読み込めなかったので、最初の設定で始めます。"); }
@@ -165,6 +177,8 @@
   bindRange("width", function(v){ return v+"%"; });
   bindRange("setSec", function(v){ return v+"秒"; });
   bindRange("sets", function(v){ return v+"回"; });
+  bindRange("rumble", function(v){ return Math.round(v*100)+"%"; });
+  $("jc2mode").value = st.jc2mode; $("jc2mode").onchange = function(){ st.jc2mode = this.value; save(); };
   $("sound").checked = st.sound; $("sound").onchange = function(){ st.sound = this.checked; save(); };
   COLORS.forEach(function(c){
     var b = document.createElement("button"); b.style.background = c; if (c === st.color) b.classList.add("sel");
@@ -198,6 +212,161 @@
     } catch(e) { console.warn("音を出せませんでした", e); }
   }
 
+  // ===== コントローラーの振動(rev2) =====
+  // pads.L / pads.R に { name, tick(ms), on(strength), off(), alt() , busy, until } を入れる
+  var pads = { L:null, R:null };
+  function sleep(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+  function padMsg(t){ $("padMsg").textContent = t; }
+  function padStatus(){
+    var n = function(p){ return p ? p.name : "なし"; };
+    $("padStatus").textContent = "左: " + n(pads.L) + " / 右: " + n(pads.R);
+  }
+  // 震わせる: 指定ミリ秒のあいだ on を送り続け、最後に off。重なったら終わりの時刻だけ延ばす
+  function pulse(p, ms){
+    if (!p) return;
+    p.until = performance.now() + ms;
+    if (p.busy) return;
+    p.busy = true;
+    (async function(){
+      try {
+        if (p.alt && st.jc2mode === "preset") { await p.alt(); }
+        else {
+          while (performance.now() < p.until) { await p.on(st.rumble); await sleep(p.tick); }
+          await p.off(); await sleep(p.tick); await p.off();
+        }
+      } catch(e) { console.warn("振動を送れませんでした", e); padMsg(p.name + " に振動を送れませんでした。つなぎ直してください。"); }
+      p.busy = false;
+    })();
+  }
+  function tap(side){ pulse(side < 0 ? pads.L : pads.R, 120); }
+  function stopPads(){ ["L","R"].forEach(function(k){ if (pads[k]) pads[k].until = 0; }); }
+  function setPad(side, p){
+    if (pads[side] && pads[side].close) { try { pads[side].close(); } catch(e) {} }
+    pads[side] = p; padStatus();
+  }
+
+  // --- 初代 Joy-Con(WebHID)。変換式は joy-con-webhid(tomayac, Apache-2.0)の rumble() から ---
+  function jc1Bytes(lowF, highF, amplitude){
+    var clamp = function(v, a, b){ return Math.min(Math.max(v, a), b); };
+    var data = new Uint8Array(9);
+    var lf = clamp(lowF, 40.875885, 626.286133);
+    var hf = clamp(highF, 81.75177, 1252.572266);
+    hf = (Math.round(32 * Math.log2(hf * 0.1)) - 0x60) * 4;
+    lf = Math.round(32 * Math.log2(lf * 0.1)) - 0x40;
+    var amp = clamp(amplitude, 0, 1), hfAmp;
+    if (amp === 0) hfAmp = 0;
+    else if (amp < 0.117) hfAmp = (Math.log2(amp * 1000) * 32 - 0x60) / (5 - amp * amp) - 1;
+    else if (amp < 0.23) hfAmp = Math.log2(amp * 1000) * 32 - 0x60 - 0x5c;
+    else hfAmp = (Math.log2(amp * 1000) * 32 - 0x60) * 2 - 0xf6;
+    var lfAmp = Math.round(hfAmp) * 0.5;
+    var parity = lfAmp % 2;
+    if (parity > 0) --lfAmp;
+    lfAmp = lfAmp >> 1; lfAmp += 0x40;
+    if (parity > 0) lfAmp |= 0x8000;
+    data[1] = hf & 0xff;
+    data[2] = hfAmp + ((hf >>> 8) & 0xff);
+    data[3] = lf + ((lfAmp >>> 8) & 0xff);
+    data[4] += lfAmp & 0xff;
+    for (var i = 0; i < 4; i++) data[5 + i] = data[1 + i];
+    return data;
+  }
+  async function connectJC1(){
+    if (!navigator.hid) { padMsg("このブラウザでは初代 Joy-Con をつなげません。PCの Chrome か Edge で開いてください。"); return; }
+    var list;
+    try { list = await navigator.hid.requestDevice({ filters: [{ vendorId: 0x057e }] }); }
+    catch(e) { padMsg("つなげませんでした(" + e.message + ")。"); return; }
+    if (!list || !list.length) { padMsg("選ばれませんでした。Joy-Con を Windows の Bluetooth 設定で先につないでから、もう一度押してください。"); return; }
+    var d = list[0], side = d.productId === 0x2006 ? "L" : (d.productId === 0x2007 ? "R" : null);
+    if (!side) { padMsg("「" + d.productName + "」は Joy-Con(L)/(R) ではないようです。"); return; }
+    try {
+      if (!d.opened) await d.open();
+      var cnt = 0;
+      var send = function(id, bytes){ bytes[0] = (cnt++) & 0x0f; return d.sendReport(id, bytes); };
+      // 振動を有効にする(サブコマンド 0x48 0x01)
+      await send(0x01, new Uint8Array([0x00, 0x00,0x01,0x40,0x40, 0x00,0x01,0x40,0x40, 0x48,0x01]));
+      var p = {
+        name: side === "L" ? "Joy-Con(L)" : "Joy-Con(R)", tick: 40, dev: d,
+        on: function(s){ return send(0x10, jc1Bytes(160, 320, s)); },
+        off: function(){ return send(0x10, new Uint8Array([0, 0x00,0x01,0x40,0x40, 0x00,0x01,0x40,0x40])); },
+        close: function(){ d.close(); }
+      };
+      setPad(side, p);
+      padMsg(p.name + " をつなぎました。");
+      pulse(p, 200);
+    } catch(e) { padMsg("つなげませんでした(" + e.message + ")。Joy-Con を Bluetooth 設定でつなぎ直してください。"); }
+  }
+  if (navigator.hid) navigator.hid.addEventListener("disconnect", function(e){
+    ["L","R"].forEach(function(k){ if (pads[k] && pads[k].dev === e.device) { pads[k] = null; padStatus(); padMsg("Joy-Con の接続が切れました。"); } });
+  });
+
+  // --- Joy-Con 2(Web Bluetooth)。手順は ndeadly/switch2_controller_research と joycon2android の資料から ---
+  var JC2 = {
+    service: "ab7de9be-89fe-49ad-828f-118f09df7fd0",
+    command: "649d4ac9-8eb7-4e6c-af44-1ea54fe5f005",
+    input:   "ab7de9be-89fe-49ad-828f-118f09df7fd2",
+    vibL:    "289326cb-a471-485d-a8f4-240c14f18241",
+    vibR:    "fa19b0fb-cd1f-46a7-84a1-bbb09e00c149"
+  };
+  function w(ch, bytes){ var b = new Uint8Array(bytes); return ch.writeValueWithoutResponse ? ch.writeValueWithoutResponse(b) : ch.writeValue(b); }
+  // 5バイトの振動1コマ。資料によってビットの並びが2通りあるため、周波数と強さを両方の場所に同じ値で入れる
+  function jc2Frame(amp){
+    var f = 0x0E1, a = Math.round(amp) & 0x3ff;
+    var v = f + a * 1024 + f * 1048576 + a * 1073741824;   // f | a<<10 | f<<20 | a<<30
+    var out = [];
+    for (var i = 0; i < 5; i++) { out.push(Math.floor(v / Math.pow(256, i)) % 256); }
+    return out;
+  }
+  async function connectJC2(){
+    if (!navigator.bluetooth) { padMsg("このブラウザでは Joy-Con 2 をつなげません。PCの Chrome か Edge で開いてください(ファイルを直接開いて出るときは、公開サイトのほうで開いてください)。"); return; }
+    var dev;
+    try {
+      dev = await navigator.bluetooth.requestDevice({ filters: [{ manufacturerData: [{ companyIdentifier: 0x0553 }] }], optionalServices: [JC2.service] });
+    } catch(e) {
+      if (e.name === "NotFoundError") padMsg("選ばれませんでした。Joy-Con 2 の側面の小さいボタン(シンクロボタン)を押してランプが流れている間に、もう一度押してください。");
+      else padMsg("つなげませんでした(" + e.message + ")。");
+      return;
+    }
+    try {
+      padMsg("つないでいます…");
+      var gatt = await dev.gatt.connect();
+      var svc = await gatt.getPrimaryService(JC2.service);
+      var cmd = await svc.getCharacteristic(JC2.command);
+      var side = null, vib = null;
+      try { vib = await svc.getCharacteristic(JC2.vibL); side = "L"; } catch(e) {}
+      if (!vib) { try { vib = await svc.getCharacteristic(JC2.vibR); side = "R"; } catch(e) {} }
+      if (!vib) { padMsg("Joy-Con 2 の振動の部品が見つかりませんでした。プロコンなど Joy-Con 2 以外はまだ使えません。"); gatt.disconnect(); return; }
+      try { var inp = await svc.getCharacteristic(JC2.input); await inp.startNotifications(); } catch(e) { console.warn("入力の通知を開始できませんでした", e); }
+      // 機能を有効にする(資料どおり500ミリ秒あける)
+      await w(cmd, [0x0C,0x91,0x01,0x02,0x00,0x04,0x00,0x00,0xFF,0x00,0x00,0x00]); await sleep(500);
+      await w(cmd, [0x0C,0x91,0x01,0x04,0x00,0x04,0x00,0x00,0xFF,0x00,0x00,0x00]); await sleep(300);
+      // プレイヤーランプ(左=1番、右=2番)
+      try { await w(cmd, [0x09,0x91,0x01,0x07,0x00,0x08,0x00,0x00, side === "L" ? 0x01 : 0x02, 0,0,0,0,0,0,0]); await sleep(300); } catch(e) {}
+      var cnt = 0;
+      var packet = function(amp){ var fr = jc2Frame(amp); return w(vib, [0x00, 0x50 | (cnt++ & 0x0f)].concat(fr, fr, fr)); };
+      var p = {
+        name: side === "L" ? "Joy-Con 2(L)" : "Joy-Con 2(R)", tick: 12, bt: dev,
+        on: function(s){ return packet(0x1C0 * s); },
+        off: function(){ return packet(0); },
+        alt: function(){ return w(cmd, [0x0A,0x91,0x01,0x02,0x00,0x04,0x00,0x00,0x05,0x00,0x00,0x00]); },
+        close: function(){ try { gatt.disconnect(); } catch(e) {} }
+      };
+      dev.addEventListener("gattserverdisconnected", function(){ if (pads[side] === p) { pads[side] = null; padStatus(); padMsg(p.name + " の接続が切れました。"); } });
+      setPad(side, p);
+      // つながった合図(本体の「カチカチ」)
+      try { await w(cmd, [0x0A,0x91,0x01,0x02,0x00,0x04,0x00,0x00,0x03,0x00,0x00,0x00]); } catch(e) {}
+      padMsg(p.name + " をつなぎました。「左右を試す」で震えるか確かめてください。");
+    } catch(e) {
+      padMsg("つなげませんでした(" + e.message + ")。シンクロボタンを押し直して、もう一度試してください。");
+      try { dev.gatt.disconnect(); } catch(e2) {}
+    }
+  }
+  $("btnJC1").onclick = connectJC1;
+  $("btnJC2").onclick = connectJC2;
+  $("btnPadTest").onclick = function(){
+    if (!pads.L && !pads.R) { padMsg("まだ何もつながっていません。"); return; }
+    tap(-1); setTimeout(function(){ tap(1); }, 500);
+  };
+
   // 実行
   var raf = 0, timer = 0, running = false, cur = null;
   function startSession(trial){
@@ -225,7 +394,7 @@
       var half = st.width/2;
       $("ball").style.left = (50 + x*half) + "%";
       var side = x > 0.98 ? 1 : (x < -0.98 ? -1 : 0);
-      if (side !== 0 && side !== lastSide) { beep(side); lastSide = side; }
+      if (side !== 0 && side !== lastSide) { beep(side); tap(side); lastSide = side; }
       raf = requestAnimationFrame(frame);
     }
     raf = requestAnimationFrame(frame);
@@ -241,7 +410,7 @@
     }, 1000);
   }
   function finish(stopped){
-    running = false; cancelAnimationFrame(raf); clearInterval(timer);
+    running = false; cancelAnimationFrame(raf); clearInterval(timer); stopPads();
     cur.stopped = stopped;
     $("run").classList.remove("on"); $("rest").classList.remove("on");
     try { if (document.fullscreenElement) document.exitFullscreen(); } catch(e) {}
