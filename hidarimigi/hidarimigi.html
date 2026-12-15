@@ -45,7 +45,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev2</div>
+<div id="rev">rev4</div>
 
 <!-- はじめての注意 -->
 <section class="screen" id="sNotice">
@@ -322,14 +322,25 @@
     try {
       dev = await navigator.bluetooth.requestDevice({ filters: [{ manufacturerData: [{ companyIdentifier: 0x0553 }] }], optionalServices: [JC2.service] });
     } catch(e) {
-      if (e.name === "NotFoundError") padMsg("選ばれませんでした。Joy-Con 2 の側面の小さいボタン(シンクロボタン)を押してランプが流れている間に、もう一度押してください。");
+      if (e.name === "NotFoundError") padMsg("選ばれませんでした。Joy-Con 2 のレールの面にある小さいボタン(シンクロボタン)を、ランプが左右に流れ始めるまで長押しして、流れている間にもう一度押してください。");
       else padMsg("つなげませんでした(" + e.message + ")。");
       return;
     }
     try {
-      padMsg("つないでいます…");
-      var gatt = await dev.gatt.connect();
-      var svc = await gatt.getPrimaryService(JC2.service);
+      // Windows の Chrome はつないだ直後に切れることがあるので、最大5回つなぎ直す(rev3)
+      var gatt = null, svc = null, lastErr = null;
+      for (var tries = 1; tries <= 5 && !svc; tries++) {
+        padMsg("つないでいます…(" + tries + "回目)");
+        try {
+          gatt = await dev.gatt.connect();
+          svc = await gatt.getPrimaryService(JC2.service);
+        } catch(e) {
+          lastErr = e; console.warn("接続 " + tries + "回目で失敗", e);
+          try { dev.gatt.disconnect(); } catch(e2) {}
+          await sleep(300 * tries);
+        }
+      }
+      if (!svc) throw new Error("5回つなぎ直しても切れました: " + (lastErr ? lastErr.message : "原因不明"));
       var cmd = await svc.getCharacteristic(JC2.command);
       var side = null, vib = null;
       try { vib = await svc.getCharacteristic(JC2.vibL); side = "L"; } catch(e) {}
@@ -356,7 +367,7 @@
       try { await w(cmd, [0x0A,0x91,0x01,0x02,0x00,0x04,0x00,0x00,0x03,0x00,0x00,0x00]); } catch(e) {}
       padMsg(p.name + " をつなぎました。「左右を試す」で震えるか確かめてください。");
     } catch(e) {
-      padMsg("つなげませんでした(" + e.message + ")。シンクロボタンを押し直して、もう一度試してください。");
+      padMsg("つなげませんでした(" + e.message + ")。シンクロボタンを、ランプが左右に流れ始めるまで長押ししてから、すぐもう一度試してください(ふつうのボタンを押しただけだと、Switch 2 本体としかつながりません)。");
       try { dev.gatt.disconnect(); } catch(e2) {}
     }
   }

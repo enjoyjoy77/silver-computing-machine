@@ -1,0 +1,25 @@
+H3キャラ差し替え(動画の人物を別キャラに置き換える)
+
+■ 入れ方
+1. 「1_LoRAを入れる.bat」をダブルクリック(約150MB、すぐ終わる)
+2. 「2_土台モデルを入れる_21GB.bat」をダブルクリック(約21GB、時間がかかる)
+   途中で止まったら、もう一度ダブルクリックすれば続きから再開する
+   ※ 今入っている MiniMax は「最初と最後の絵から動画を作る」用(fl2va)。
+     差し替えには「参照から作る」用(ref2va)が別に必要なので、これを入れる。
+
+■ 元の動画の用意
+「3_動画を24fps5秒にして入れる.bat」に動画ファイルをドラッグして落とす
+→ 1秒24コマ・約5秒に整えて、ComfyUIに source_video.mp4 として置く
+  (何も落とさずダブルクリックすると、ダウンロードフォルダの最新の mixkit*.mp4 を使う)
+
+■ 使い方
+1. Comfy Desktop を起動する
+2. このフォルダの H3_Character_Swap_v1_Ref2VA.json を ComfyUI の画面にドラッグ
+3. 元の動画とキャラの画像を入れて実行
+   文章の例: Replace the selected person in <Video 1> with the character in <Picture 1>.
+   最初は短い動画で試す
+
+■ 注意
+- 手元で作れる画質は768pまで
+- お金が絡む使い方には別の許可が必要(個人で楽しむ分はOK)
+- 配布元: huggingface.co/akatz-ai/MiniMax-H3-Character-Swap-LoRA
