@@ -205,7 +205,7 @@ test('both image providers bypass old minute, global and image quotas without in
  for(const [id,b] of [['minute:session',Math.floor(now/60000)],['day:global',bucket],['feature:image',bucket]])f.sql.prepare('INSERT INTO my_chat_api_control VALUES (?,?,?)').run(id,b,1000000);
  const before=f.sql.prepare("SELECT * FROM my_chat_api_control ORDER BY id").all();
  for(const path of ['image','gemini/image'])for(let i=0;i<105;i++){
-  const r=await f.run({path,body:JSON.stringify({prompt:'synthetic image',consent:true,...(i%2?{images:[image]}:{})})},()=>path==='image'?Response.json({data:[{b64_json:png}]}):Response.json({candidates:[{finishReason:'STOP',content:{parts:[{inlineData:{mimeType:'image/png',data:png}}]}}]}),key,googleKey);
+  const r=await f.run({path,body:JSON.stringify({prompt:'synthetic image',consent:true,...(i%2?{images:[image]}:{})})},()=>path==='image'?Response.json({data:[{b64_json:png}]}):Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'image',mime_type:'image/png',data:png}]}]}),key,googleKey);
   assert.equal(r.status,200,`${path} attempt ${i+1}`);
  }
  assert.deepEqual(f.sql.prepare("SELECT * FROM my_chat_api_control ORDER BY id").all(),before);
@@ -242,7 +242,7 @@ test('Gemini missing secret, wrong model, unsupported features and secret-like c
 });
 test('Gemini image generation/editing fixed output',async()=>{
  const f=setup();for(const images of [undefined,[image,image,image,image]]){
- const r=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true,images})},async(url,o)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent');const p=JSON.parse(o.body);assert.equal(p.contents[0].parts.length,images?5:1);assert.deepEqual(p.generationConfig.imageConfig,{aspectRatio:'1:1',imageSize:'1K'});assert.equal(p.generationConfig.candidateCount,1);assert.equal(p.generationConfig.thinkingConfig.thinkingLevel,'MINIMAL');assert.equal(p.generationConfig.maxOutputTokens,4096);return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{inlineData:{mimeType:'image/png',data:png}}]}}]});},key,googleKey);assert.equal(r.status,200);assert.equal((await r.json()).image,image);}
+ const r=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true,images})},async(url,o)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/interactions');assert.equal(o.headers['x-goog-api-key'],googleKey);assert.equal(o.headers['Api-Revision'],'2026-05-20');assert.equal(o.headers.Authorization,undefined);const p=JSON.parse(o.body);assert.equal(p.model,'gemini-nano-banana-3');assert.equal(p.input.length,images?5:1);assert.deepEqual(p.input[0],{type:'text',text:'synthetic image'});if(images)assert.deepEqual(p.input[1],{type:'image',mime_type:'image/png',data:png});assert.deepEqual(p.response_format,{type:'image',mime_type:'image/png',aspect_ratio:'1:1',image_size:'1K'});assert.equal(p.generation_config.thinking_level,'minimal');assert.equal(p.store,false);return Response.json({object:'interaction',status:'completed',steps:[{type:'thought'},{type:'model_output',content:[{type:'text',text:'ok'},{type:'image',mime_type:'image/png',data:png}]}]});},key,googleKey);assert.equal(r.status,200);assert.equal((await r.json()).image,image);}
 });
 test('Gemini failure, redirect, blocked response, stop and revocation never fallback or repeat',async()=>{
  for(const provider of [()=>new Response(null,{status:302,headers:{Location:'https://evil.example'}}),()=>Response.json({error:key},{status:500}),()=>Promise.reject(Error(googleKey)),()=>Response.json({promptFeedback:{blockReason:'SAFETY'}})]){
@@ -272,4 +272,10 @@ test('image fee disclosures reflect unlimited site requests, including outfit ge
  const html=readFileSync(new URL('../functions/_lib/my-chat-ui/index.html',import.meta.url),'utf8');
  assert.doesNotMatch(app+html,/画像(?:生成[／・]編集)?(?:の共通)?30回|画像生成／編集は1日30回|全体でUTCの1日30回/);
  assert.match(app,/サイト独自の回数上限はありません/);assert.match(html,/画像生成／編集以外は1ログインにつき1分6回/);
+});
+
+test('Nano Banana 3 rejects unfinished or ambiguous image responses without retry',async()=>{
+ for(const reply of [{status:'in_progress',steps:[]},{status:'completed',steps:[{type:'model_output',content:[{type:'image',mime_type:'image/png',data:png},{type:'image',mime_type:'image/png',data:png}]}]},{status:'completed',steps:[{type:'model_output',content:[{type:'image',mime_type:'image/jpeg',data:png}]}]},{status:'failed',errors:[{code:'x',message:'y'}]}]){
+  const f=setup();let n=0;const r=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true})},async()=>{n++;return Response.json(reply);},key,googleKey);assert.equal(r.status,502);assert.equal(n,1);
+ }
 });

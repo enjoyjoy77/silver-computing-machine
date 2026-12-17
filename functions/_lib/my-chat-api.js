@@ -2,6 +2,9 @@
 // Never log request bodies, Authorization headers, or upstream error bodies.
 export const geminiKeyConfigured = key => typeof key==='string' && /^AIza[A-Za-z0-9_-]{35}$/.test(key);
 const GEMINI_MODEL='gemini-3.5-flash-lite';
+// Nano Banana 3 is served only by the Interactions API (paid tier), checked 2026-12-17:
+// https://aistudio.google.com/docs/image-generation
+const GEMINI_IMAGE_MODEL='gemini-nano-banana-3', GEMINI_API_REVISION='2026-05-20';
 const GEMINI_MODELS=Object.freeze({'gemini-3.5-flash-lite':'MINIMAL','gemini-3.8-flash':'LOW'});
 const ROOT = 'https://api.openai.com/v1/';
 export const serverKeyConfigured = key => typeof key==='string' && /^sk-[A-Za-z0-9_-]{20,240}$/.test(key);
@@ -143,7 +146,7 @@ export async function handleMyChatApi(request, db, current, upstreamFetch = fetc
       endpoint='images/generations';
       if(data.image!==undefined&&data.images!==undefined)return result(400,{error:'画像指定が重複しています。'});
       if (data.image !== undefined || data.images !== undefined) {payload.images=inputImages(data.images===undefined?[data.image]:data.images).map(image_url=>({image_url}));endpoint='images/edits';}
-      body=JSON.stringify(gemini?{contents:[{role:'user',parts:[{text:data.prompt},...(payload.images||[]).map(i=>({inlineData:{mimeType:'image/png',data:i.image_url.slice(22)}}))]}],generationConfig:{candidateCount:1,responseModalities:['TEXT','IMAGE'],imageConfig:{aspectRatio:'1:1',imageSize:'1K'},thinkingConfig:{thinkingLevel:'MINIMAL'},maxOutputTokens:4096}}:payload);headers['Content-Type']='application/json';feature='image';
+      body=JSON.stringify(gemini?{model:GEMINI_IMAGE_MODEL,input:[{type:'text',text:data.prompt},...(payload.images||[]).map(i=>({type:'image',mime_type:'image/png',data:i.image_url.slice(22)}))],response_format:{type:'image',mime_type:'image/png',aspect_ratio:'1:1',image_size:'1K'},generation_config:{thinking_level:'minimal'},store:false}:payload);headers['Content-Type']='application/json';if(gemini)headers['Api-Revision']=GEMINI_API_REVISION;feature='image';
     } else if (path.endsWith('/speech')) {
       if (Date.now() >= Date.UTC(2027,0,6)) return result(410,{error:'この音声合成APIの提供期間は終了しました。端末の読み上げをご利用ください。'});
       if (!request.headers.get('content-type')?.startsWith('application/json')) return result(415,{error:'JSONで送信してください。'});
@@ -180,7 +183,7 @@ export async function handleMyChatApi(request, db, current, upstreamFetch = fetc
     if (!live || controller.signal.aborted) return result(401, { error: 'ログインし直してください。' });
     stage = 'upstream';
     // Workers supports manual/follow, not error. Never forward keys to redirects.
-    const response = await upstreamFetch(gemini ? 'https://generativelanguage.googleapis.com/v1beta/models/'+(feature==='image'?'gemini-nano-banana-2.1':targetModel)+':generateContent' : ROOT + endpoint, { method: 'POST', headers, body, redirect: 'manual', signal: controller.signal });
+    const response = await upstreamFetch(gemini ? (feature==='image'?'https://generativelanguage.googleapis.com/v1beta/interactions':'https://generativelanguage.googleapis.com/v1beta/models/'+targetModel+':generateContent') : ROOT + endpoint, { method: 'POST', headers, body, redirect: 'manual', signal: controller.signal });
     if (response.status >= 300 && response.status < 400) {
       await response.body?.cancel();
       return result(502, { error: '接続先から転送を要求されたため停止しました。自動再送はしていません。', code: 'UPSTREAM_REDIRECT' });
@@ -201,7 +204,7 @@ export async function handleMyChatApi(request, db, current, upstreamFetch = fetc
     const data = JSON.parse(new TextDecoder().decode(await readBounded(response, feature === 'image' ? 16000000 : 1000000)));
     if (feature === 'image') {
       let b64=data.data?.[0]?.b64_json;
-      if(gemini){const candidate=data.candidates?.[0],images=(candidate?.content?.parts||[]).filter(p=>p.thought!==true&&p.inlineData);if(candidate?.finishReason!=='STOP'||images.length!==1||images[0].inlineData.mimeType!=='image/png')return result(502,{error:'Geminiの画像を取得できませんでした。自動再送はしていません。',code:'GEMINI_IMAGE_RESPONSE'});b64=images[0].inlineData.data;}
+      if(gemini){const images=(Array.isArray(data.steps)?data.steps:[]).filter(s=>s?.type==='model_output').flatMap(s=>Array.isArray(s.content)?s.content:[]).filter(c=>c?.type==='image');if(data.status!=='completed'||images.length!==1||(images[0].mime_type!==undefined&&images[0].mime_type!=='image/png'))return result(502,{error:'Geminiの画像を取得できませんでした。自動再送はしていません。',code:'GEMINI_IMAGE_RESPONSE'});b64=images[0].data;}
       if (typeof b64 !== 'string' || b64.length > 15000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || !b64.startsWith('iVBORw0KGgo')) return result(502,{error:'画像を読み取れませんでした。自動再送はしていません。'});
       return result(200,{image:imageData('data:image/png;base64,'+b64,11*1024*1024),text:'画像を生成しました。'});
     }

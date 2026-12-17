@@ -399,7 +399,7 @@ test('unauthenticated, pending send and expired-session drops are prevented with
 });
 
 test('settings cost disclosure follows the chosen provider and image help names current model',async()=>{
- const f=fixture();await f.keys();assert.match(f.el('provider-cost').textContent,/OpenAI API/);f.el('provider').value='gemini';f.el('provider').onchange();assert.match(f.el('provider-cost').textContent,/Google Gemini API/);assert.ok(!f.el('provider-cost').textContent.includes('OpenAI'));f.el('provider').value='openai';f.el('provider').onchange();assert.match(f.el('provider-cost').textContent,/OpenAI API/);assert.match(html,/Gemini Nano Banana 2.1/);assert.ok(!html.includes('Gemini 3.1 Flash Image'));
+ const f=fixture();await f.keys();assert.match(f.el('provider-cost').textContent,/OpenAI API/);f.el('provider').value='gemini';f.el('provider').onchange();assert.match(f.el('provider-cost').textContent,/Google Gemini API/);assert.ok(!f.el('provider-cost').textContent.includes('OpenAI'));f.el('provider').value='openai';f.el('provider').onchange();assert.match(f.el('provider-cost').textContent,/OpenAI API/);assert.match(html,/Gemini Nano Banana 3/);assert.ok(!html.includes('Gemini 3.1 Flash Image'));
 });
 
 

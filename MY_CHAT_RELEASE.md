@@ -111,3 +111,22 @@ The prior rollout could not be certified complete. A single normal push of this
 revision starts a distinct deployment; verify its own status and production output.
 Do not cancel or repeatedly retry old deployments to poll their status. Authenticated Cloudflare/Platform browser inspection and real device
 UI/microphone tests are unavailable in the currently supported workflow.
+
+
+## Gemini image model: Nano Banana 3 (2026-12-17)
+
+Gemini image generation/editing now uses `gemini-nano-banana-3` instead of
+`gemini-nano-banana-2.1`. Nano Banana 3 is served only by the Interactions API
+(`POST /v1beta/interactions`, header `Api-Revision: 2026-05-20`, snake_case body:
+`input` parts, `response_format` {type image, png, 1:1, 1K},
+`generation_config.thinking_level` minimal, `store:false`). The answer is read from
+`steps[type=model_output].content[type=image].data` only when `status` is
+`completed` and exactly one PNG is present; otherwise 502 without retry.
+Gemini text chat is unchanged (generateContent).
+
+Requires a PAID-tier Gemini key in the Cloudflare Secret `MY_CHAT_GEMINI_API_KEY`
+(free-tier keys are refused by Google for this model). Price ~$0.034 per 1K image.
+Docs: https://aistudio.google.com/docs/image-generation ,
+https://aistudio.google.com/learn/nano-banana-3-developer-guide
+46 api/auth Node tests pass. The UI test needs `npm ci --prefix tests/my-chat-storage-deps`
+(not installed here). No real paid Google call was made.
