@@ -279,3 +279,9 @@ test('Nano Banana 3 rejects unfinished or ambiguous image responses without retr
   const f=setup();let n=0;const r=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true})},async()=>{n++;return Response.json(reply);},key,googleKey);assert.equal(r.status,502);assert.equal(n,1);
  }
 });
+
+test('Gemini image model choice: 2.1 uses generateContent, unknown or OpenAI model choice rejected',async()=>{
+ const f=setup();const r=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true,model:'gemini-nano-banana-2.1',images:[image]})},async(url,o)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-nano-banana-2.1:generateContent');assert.equal(o.headers['Api-Revision'],undefined);const p=JSON.parse(o.body);assert.equal(p.contents[0].parts.length,2);assert.deepEqual(p.generationConfig.imageConfig,{aspectRatio:'1:1',imageSize:'1K'});return Response.json({candidates:[{finishReason:'STOP',content:{parts:[{inlineData:{mimeType:'image/png',data:png}}]}}]});},key,googleKey);assert.equal(r.status,200);assert.equal((await r.json()).image,image);
+ const r3=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true,model:'gemini-nano-banana-3'})},async(url)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/interactions');return Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'image',mime_type:'image/png',data:png}]}]});},key,googleKey);assert.equal(r3.status,200);
+ for(const [path,model] of [['gemini/image','gemini-nano-banana-9'],['gemini/image','__proto__']])assert.equal((await f.run({path,body:JSON.stringify({prompt:'x',consent:true,model})},()=>{throw Error('must not send');},key,googleKey)).status,400);
+});

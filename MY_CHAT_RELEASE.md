@@ -130,3 +130,10 @@ Docs: https://aistudio.google.com/docs/image-generation ,
 https://aistudio.google.com/learn/nano-banana-3-developer-guide
 46 api/auth Node tests pass. The UI test needs `npm ci --prefix tests/my-chat-storage-deps`
 (not installed here). No real paid Google call was made.
+
+Same day: a second Gemini picker `#gemini-image-model` (saved in localStorage
+`my-chat.gemini-image-model.v1`) lets the user choose Nano Banana 3 (default,
+Interactions API) or Nano Banana 2.1 (generateContent, the earlier request shape).
+The page sends `model` only on Gemini image requests; the server allowlists both
+and rejects anything else with 400. OpenAI image requests still ignore `model`.
+47 api/auth tests pass.

@@ -8,6 +8,9 @@
   const geminiModels=['gemini-3.5-flash-lite','gemini-3.8-flash'],geminiPreference='my-chat.gemini-model.v1';let selectedGemini=geminiModels[0];
   try{const saved=window.localStorage.getItem(geminiPreference);if(geminiModels.includes(saved))selectedGemini=saved;}catch{}
   $('#gemini-text-model').value=selectedGemini;
+  const geminiImageModels=['gemini-nano-banana-3','gemini-nano-banana-2.1'],geminiImagePreference='my-chat.gemini-image-model.v1';let selectedGeminiImage=geminiImageModels[0];
+  try{const saved=window.localStorage.getItem(geminiImagePreference);if(geminiImageModels.includes(saved))selectedGeminiImage=saved;}catch{}
+  $('#gemini-image-model').value=selectedGeminiImage;
   try { const saved=window.localStorage.getItem(modelPreference);if(modelIds.includes(saved))selectedModel=saved; } catch { /* storage may be unavailable */ }
   $('#model').value=selectedModel;
   let chats = [], active = null, sequence = 0, busy = false, controller = null;
@@ -29,7 +32,7 @@
   }
   const acknowledgements=new Set();let disclosedScope='',detailsOpen=false,noticeDismissed=false;
   const imageItems=()=>attachment?.kind==='images'?attachment.items:[];
-  const consentScope=()=>isGemini()?'gemini:'+selectedGemini+':'+mode()+':'+(attachment?.kind||'text')+':'+imageItems().length:mode()==='chat'?(attachment?'attachment:'+attachment.kind+':'+imageItems().length+':'+selectedModel:''):mode()==='web'?'web:'+selectedModel:mode()==='edit'?'edit:'+imageItems().length:mode();
+  const consentScope=()=>isGemini()?'gemini:'+selectedGemini+':'+selectedGeminiImage+':'+mode()+':'+(attachment?.kind||'text')+':'+imageItems().length:mode()==='chat'?(attachment?'attachment:'+attachment.kind+':'+imageItems().length+':'+selectedModel:''):mode()==='web'?'web:'+selectedModel:mode()==='edit'?'edit:'+imageItems().length:mode();
   const mode = () => $('#mode').value || 'chat';
   const synth = window.speechSynthesis;
   const validKey = key => /^sk-[A-Za-z0-9_-]{20,240}$/.test(key);
@@ -61,7 +64,7 @@
     $('#connection').textContent = isGemini()?(geminiKeyReady?'Gemini設定済み':'Gemini設定待ち'):serverKeyReady ? 'サーバーキー設定済み' : apiKey ? 'キー入力済み' : 'キー未入力';
     for(const option of $('#mode').options||[])option.disabled=isGemini()&&option.value==='web';
     $('#mode').disabled = busy || pending || !!recorder;
-    $('#gemini-text-model').disabled=busy||pending||!!recorder;
+    $('#gemini-text-model').disabled=busy||pending||!!recorder;$('#gemini-image-model').disabled=busy||pending||!!recorder;
     $('#model').disabled = busy || pending || !!recorder;
     $('#attach').disabled = busy || pending || !!recorder;
     const scope=consentScope(),special=!!scope;
@@ -228,7 +231,7 @@
     if((chat.provider||'openai')!==provider)throw Error('別の提供元の会話は送信できません。新しい会話を開始してください。');
     const messages = conversationInput(chat, text); status(selected === 'image'||selected === 'edit' ? '画像を作っています（最大3分）…' : '回答を待っています…');
     const imageRequest=selected === 'image'||selected === 'edit';
-    const payload=imageRequest ? {prompt:text,consent:true,...(selected === 'edit' ? {images:imageItems().map(i=>i.data)} : {})} : {model:isGemini()?selectedGemini:selectedModel,messages,...(selected === 'web' ? {web:true,consent:true} : {}),...(attachment ? {attachment:attachment.kind==='images'?{kind:'images',images:imageItems().map(i=>i.data)}:{kind:'text',text:attachment.text},consent:true} : {})};
+    const payload=imageRequest ? {prompt:text,consent:true,...(isGemini()?{model:selectedGeminiImage}:{}),...(selected === 'edit' ? {images:imageItems().map(i=>i.data)} : {})} : {model:isGemini()?selectedGemini:selectedModel,messages,...(selected === 'web' ? {web:true,consent:true} : {}),...(attachment ? {attachment:attachment.kind==='images'?{kind:'images',images:imageItems().map(i=>i.data)}:{kind:'text',text:attachment.text},consent:true} : {})};
     $('#prompt').value=text;retryPending=true;update();
     const data = await api(imageRequest?'image':'chat', JSON.stringify(payload), apiKey, 'application/json', controller.signal);
     if (stopped || controller.signal.aborted) return;
@@ -314,6 +317,7 @@
   $('#send-consent').onchange=()=>{const scope=consentScope();if(!scope)return;if($('#send-consent').checked){acknowledgements.add(scope);detailsOpen=false;}else acknowledgements.delete(scope);update();};
   $('#provider').onchange=()=>{const next=$('#provider').value;if(busy||pending||recorder||historyLoading||historyClearing||!['openai','gemini'].includes(next)){$('#provider').value=provider;return;}if(next===provider)return;if(($('#prompt').value.trim()||attachment)&&!window.confirm('提供元を変更すると新しい会話になります。未送信の入力・添付を消して切り替えますか？')){$('#provider').value=provider;return;}resetOutfit();provider=next;active=null;lastAnswer='';retryPending=false;$('#mode').value='chat';$('#prompt').value='';clearAttachment();render();status(next==='gemini'?'Geminiの新しい会話です。Googleへ送信します。':'OpenAIの新しい会話です。');};
   $('#mode').onchange = () => {if(isGemini()&&mode()==='web'){$('#mode').value='chat';status('GeminiのWeb検索は未対応です。OpenAIには送信しません。');}noticeDismissed=false;$('#send-consent').checked=false;update();};
+  $('#gemini-image-model').onchange=()=>{const next=$('#gemini-image-model').value;if(busy||pending||recorder||!geminiImageModels.includes(next)){$('#gemini-image-model').value=selectedGeminiImage;return;}selectedGeminiImage=next;try{window.localStorage.setItem(geminiImagePreference,next);}catch{}update();status('Gemini画像モデルを変更しました。モデルごとに料金・利用資格が異なります。');};
   $('#gemini-text-model').onchange=()=>{const next=$('#gemini-text-model').value;if(busy||pending||recorder||!geminiModels.includes(next)){$('#gemini-text-model').value=selectedGemini;return;}selectedGemini=next;try{window.localStorage.setItem(geminiPreference,next);}catch{}update();status('Geminiモデルを変更しました。モデルごとに料金・利用資格が異なります。');};
   $('#model').onchange=()=>{
     const next=$('#model').value;
