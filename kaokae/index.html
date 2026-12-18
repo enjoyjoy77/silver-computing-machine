@@ -233,8 +233,12 @@ skinBtn.onclick = () => {
 const WHITE = 0.15;
 const bodyCanvas = document.createElement("canvas");
 let bodyGl = null, bodyLoc = null;
+// 12-19 本人「肌だけじゃなくて、画面全体が白飛びみたい」→ 壁や机など肌っぽい色の物まで肌とみなしていた。
+// 自分の頬の色(ownSkin・顔が見つかってから測る)に近い色の所だけにかける
+const ownSkin = [0, 0, 0];
+let ownSkinOk = false;
 function bodyGL(src, w, h) {
-  if (bodyGl === false) return false;
+  if (bodyGl === false || !ownSkinOk) return false;
   try {
     if (!bodyGl) {
       const gl = bodyCanvas.getContext("webgl", { premultipliedAlpha: false, preserveDrawingBuffer: true });
@@ -243,9 +247,11 @@ function bodyGL(src, w, h) {
       const p = gl.createProgram();
       gl.attachShader(p, sh(gl.VERTEX_SHADER, "attribute vec2 a;varying vec2 uv;void main(){uv=vec2(a.x*.5+.5,.5-a.y*.5);gl_Position=vec4(a,0.,1.);}"));
       gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision mediump float;
-uniform sampler2D t;uniform vec2 px;uniform vec3 s;uniform float w;varying vec2 uv;
-float skin(vec3 c){float y=dot(c,vec3(.299,.587,.114));float cr=(c.r-y)*.713+.5,cb=(c.b-y)*.564+.5;
-return smoothstep(.50,.53,cr)*(1.-smoothstep(.67,.70,cr))*smoothstep(.28,.31,cb)*(1.-smoothstep(.49,.52,cb))*smoothstep(.12,.18,y);}
+uniform sampler2D t;uniform vec2 px;uniform vec3 s;uniform float w;uniform vec3 k;varying vec2 uv;
+vec3 ycc(vec3 c){float y=dot(c,vec3(.299,.587,.114));return vec3(y,(c.r-y)*.713+.5,(c.b-y)*.564+.5);}
+float skin(vec3 c){vec3 q=ycc(c),o=ycc(k);float cr=q.y,cb=q.z;
+float near=1.-smoothstep(.02,.045,distance(q.yz,o.yz));
+return near*smoothstep(.50,.53,cr)*(1.-smoothstep(.67,.70,cr))*smoothstep(.28,.31,cb)*(1.-smoothstep(.49,.52,cb))*smoothstep(.12,.18,q.x);}
 void main(){vec3 c=texture2D(t,uv).rgb;vec3 b=c;
 for(int i=0;i<8;i++){float a=float(i)*.785398;b+=texture2D(t,uv+vec2(cos(a),sin(a))*px*3.).rgb;}
 b/=9.;float m=skin(b);vec3 o=clamp(c+m*((b-c)*.5-s),0.,1.);gl_FragColor=vec4(o+m*w*(1.-o),1.);}`));
@@ -260,7 +266,7 @@ b/=9.;float m=skin(b);vec3 o=clamp(c+m*((b-c)*.5-s),0.,1.);gl_FragColor=vec4(o+m
       gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
         gl.texParameteri(gl.TEXTURE_2D, k, v);
-      bodyLoc = { px: gl.getUniformLocation(p, "px"), s: gl.getUniformLocation(p, "s"), w: gl.getUniformLocation(p, "w") };
+      bodyLoc = { px: gl.getUniformLocation(p, "px"), s: gl.getUniformLocation(p, "s"), w: gl.getUniformLocation(p, "w"), k: gl.getUniformLocation(p, "k") };
       bodyGl = gl;
     }
     const gl = bodyGl;
@@ -270,11 +276,12 @@ b/=9.;float m=skin(b);vec3 o=clamp(c+m*((b-c)*.5-s),0.,1.);gl_FragColor=vec4(o+m
     gl.uniform2f(bodyLoc.px, 1 / w, 1 / h);
     gl.uniform3f(bodyLoc.s, shift[0], shift[1], shift[2]);  // 自分 - AI の肌の色の差。引くとAIの色に寄る
     gl.uniform1f(bodyLoc.w, WHITE);  // さらに白く(顔にも同じだけかける)
+    gl.uniform3f(bodyLoc.k, ownSkin[0], ownSkin[1], ownSkin[2]);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     return true;
   } catch (e) { window.__log && window.__log.push("肌GL: " + e); bodyGl = false; return false; }
 }
-window.__body = { run: bodyGL, get shift() { return shift; }, canvas: bodyCanvas, gl: () => bodyGl };  // 試験用(数字で確かめる)
+window.__body = { run: bodyGL, get shift() { return shift; }, ownSkin, canvas: bodyCanvas, gl: () => bodyGl };  // 試験用(数字で確かめる)
 const SKIN = [];  // 両頬と鼻の下あたり(目・眉・口・髪をよける)
 for (let y = 0; y < SIZE; y += 2) for (let x = 0; x < SIZE; x += 2) {
   const u = x / SIZE, v = y / SIZE;
@@ -289,9 +296,12 @@ function colorShift(x, y) {
   const N = SIZE * SIZE;
   for (let c = 0; c < 3; c++) {
     let s = 0;
-    for (const i of SKIN) s += x[c * N + i] - y[c * N + i];
+    let o = 0;
+    for (const i of SKIN) { s += x[c * N + i] - y[c * N + i]; o += x[c * N + i]; }
     shift[c] += (s / SKIN.length - shift[c]) * 0.3;
+    ownSkin[c] = ownSkinOk ? ownSkin[c] + (o / SKIN.length - ownSkin[c]) * 0.3 : o / SKIN.length;
   }
+  ownSkinOk = true;
   return NOCOLOR ? ZERO : shift;
 }
 
@@ -386,6 +396,8 @@ function mixArea(idx, kx, ky, lm, w, h, M, d, sh) {
 // 原因1: 自分の口の窓(上の楕円)が唇の外の口ひげ・あごひげまで元の映像を通していた → 口は唇の形どおりの窓にする(mixLips)
 // 原因2: AIの顔にも元のヒゲの暗さが少し残る → 鼻の下〜あごの、まわりより暗い細かい所と、頬より暗い所を頬の色へ寄せる(eraseBeard)
 const LIPW = new Float32Array(SIZE * SIZE);  // 唇の窓の重み(ヒゲ消し・白くするときに唇をよける)
+// 12-19 本人のスクショ: 口の右端の外に白っぽいむらが出た(口角の自然な影までヒゲとみなして頬の色で塗った)→ 唇のまわり約12画素もヒゲ消しをよける(LIPG)
+const LIPG = new Float32Array(SIZE * SIZE);
 function polyDist(P, x, y) {  // 多角形のふちまでの距離。内側はマイナス
   let inside = false, md = 1e9;
   for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
@@ -397,41 +409,35 @@ function polyDist(P, x, y) {  // 多角形のふちまでの距離。内側は�
   }
   return inside ? -md : md;
 }
-function mixLips(lm, w, h, M, d, sh, own) {
-  LIPW.fill(0);
+// 12-19 本人「口元が明らかにずれて浮いて見える。口のまわりまで変な色」→
+//  ・唇の形ぴったりの窓は、AIの唇(形・位置が少しちがう)がはみ出して二重に見えた → 自分の口は前の楕円(mixArea)に戻す
+//  ・頬の色で平らに塗ると色むらになる → ヒゲ消しは「まわりの平均の色でならす」だけにする(まわりより暗い細かい点だけ消す・色は変えない)
+// 唇の形(LIPW・白くするときによける)と、唇のふちのよけ(LIPG・ふちの影をならさない)を作る
+function lipMask(lm, w, h, M) {
+  LIPW.fill(0); LIPG.fill(0);
   if (!lm) return;
   const P = LIPS.map(k => { const px = lm[k].x * w, py = lm[k].y * h; return [M.a * px - M.b * py + M.tx, M.b * px + M.a * py + M.ty]; });
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [u, v] of P) { x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
-  const N = SIZE * SIZE, k0 = [shift[0] - sh[0], shift[1] - sh[1], shift[2] - sh[2]];
-  for (let y = Math.max(0, Math.floor(y0 - 5)); y <= Math.min(SIZE - 1, Math.ceil(y1 + 5)); y++)
-    for (let x = Math.max(0, Math.floor(x0 - 5)); x <= Math.min(SIZE - 1, Math.ceil(x1 + 5)); x++) {
-      let t = Math.min(Math.max((2.5 - polyDist(P, x, y)) / 4, 0), 1);  // 唇のふちから外へ約2〜3画素でぼかす
-      if (t <= 0) continue;
-      t = t * t * (3 - 2 * t);
-      const i = y * SIZE + x;
-      LIPW[i] = t;
-      if (own) for (let c = 0; c < 3; c++) d[i * 4 + c] = d[i * 4 + c] * (1 - t) + (input[c * N + i] - k0[c]) * 255 * t;
+  for (let y = Math.max(0, Math.floor(y0 - 8)); y <= Math.min(SIZE - 1, Math.ceil(y1 + 8)); y++)
+    for (let x = Math.max(0, Math.floor(x0 - 8)); x <= Math.min(SIZE - 1, Math.ceil(x1 + 8)); x++) {
+      const dist = polyDist(P, x, y), i = y * SIZE + x;
+      LIPG[i] = 1 - Math.min(Math.max((dist - 2) / 4, 0), 1);
+      const t = Math.min(Math.max((2.5 - dist) / 4, 0), 1);
+      LIPW[i] = t * t * (3 - 2 * t);
     }
 }
-const HY = new Float32Array(SIZE * SIZE), HT = new Float32Array(SIZE * SIZE), HB = new Float32Array(SIZE * SIZE);
-const HIGE_Y0 = Math.floor(SIZE * 0.68), HIGE_R = 5;
-function eraseBeard(d) {
-  let r = 0, g = 0, b = 0;
-  for (const i of SKIN) { r += d[i * 4]; g += d[i * 4 + 1]; b += d[i * 4 + 2]; }
-  r /= SKIN.length; g /= SKIN.length; b /= SKIN.length;
-  const refY = 0.299 * r + 0.587 * g + 0.114 * b;
-  for (let y = HIGE_Y0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
-    const i = y * SIZE + x;
-    HY[i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
-  }
-  // まわりの明るさ(箱でならす・横→縦)
+const HIGE_Y0 = Math.floor(SIZE * 0.68), HIGE_R = 4;
+const HCH = [0, 1, 2, 3].map(() => new Float32Array(SIZE * SIZE));  // R・G・B・明るさ
+const HAV = [0, 1, 2, 3].map(() => new Float32Array(SIZE * SIZE));  // そのまわりの平均
+const HT = new Float32Array(SIZE * SIZE);
+function boxLow(src, dst) {  // 鼻の下から下だけ、箱でならす(横→縦)
   for (let y = HIGE_Y0; y < SIZE; y++) {
     let s = 0, n = 0;
-    for (let x = 0; x < HIGE_R; x++) { s += HY[y * SIZE + x]; n++; }
+    for (let x = 0; x < HIGE_R; x++) { s += src[y * SIZE + x]; n++; }
     for (let x = 0; x < SIZE; x++) {
-      if (x + HIGE_R < SIZE) { s += HY[y * SIZE + x + HIGE_R]; n++; }
-      if (x - HIGE_R - 1 >= 0) { s -= HY[y * SIZE + x - HIGE_R - 1]; n--; }
+      if (x + HIGE_R < SIZE) { s += src[y * SIZE + x + HIGE_R]; n++; }
+      if (x - HIGE_R - 1 >= 0) { s -= src[y * SIZE + x - HIGE_R - 1]; n--; }
       HT[y * SIZE + x] = s / n;
     }
   }
@@ -441,19 +447,27 @@ function eraseBeard(d) {
     for (let y = HIGE_Y0; y < SIZE; y++) {
       if (y + HIGE_R < SIZE) { s += HT[(y + HIGE_R) * SIZE + x]; n++; }
       if (y - HIGE_R - 1 >= HIGE_Y0) { s -= HT[(y - HIGE_R - 1) * SIZE + x]; n--; }
-      HB[y * SIZE + x] = s / n;
+      dst[y * SIZE + x] = s / n;
     }
   }
+}
+function eraseBeard(d) {
+  for (let y = HIGE_Y0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+    const i = y * SIZE + x;
+    HCH[0][i] = d[i * 4]; HCH[1][i] = d[i * 4 + 1]; HCH[2][i] = d[i * 4 + 2];
+    HCH[3][i] = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2];
+  }
+  for (let c = 0; c < 4; c++) boxLow(HCH[c], HAV[c]);
   for (let y = HIGE_Y0; y < SIZE; y++) {
     const v = y / SIZE, fy = Math.min(Math.max((v - 0.68) / 0.04, 0), 1);  // 鼻の穴をよけて、鼻の下から始める
     for (let x = 0; x < SIZE; x++) {
-      const i = y * SIZE + x, R = fy * MASK[i] * (1 - LIPW[i]);
+      const i = y * SIZE + x, R = fy * MASK[i] * (1 - LIPG[i]);
       if (R <= 0.01) continue;
-      const Y = HY[i], B = HB[i];
-      const lift = 1.6 * Math.max(0, B - Y) + Math.max(0, refY * 0.93 - B);
-      if (lift <= 0) continue;
-      const a = Math.min(lift / Math.max(refY - Y, 8), 1) * R;
-      d[i * 4] += (r - d[i * 4]) * a; d[i * 4 + 1] += (g - d[i * 4 + 1]) * a; d[i * 4 + 2] += (b - d[i * 4 + 2]) * a;
+      const dk = HAV[3][i] - HCH[3][i];  // まわりより どれだけ暗いか(ヒゲのぶつぶつ)
+      if (dk <= 2) continue;
+      let a = Math.min((dk - 2) / 10, 1);
+      a = a * a * (3 - 2 * a) * R;
+      for (let c = 0; c < 3; c++) d[i * 4 + c] += (HAV[c][i] - d[i * 4 + c]) * a;
     }
   }
 }
@@ -468,7 +482,7 @@ function whitenFace(d) {
     for (let c = 0; c < 3; c++) d[i * 4 + c] += m * WHITE * (255 - d[i * 4 + c]);
   }
 }
-window.__hige = { erase: eraseBeard, whiten: whitenFace, d: resImg.data, LIPW, SKIN, MASK };  // 試験用(数字で確かめる)
+window.__hige = { erase: eraseBeard, whiten: whitenFace, d: resImg.data, LIPW, LIPG, SKIN, MASK };  // 試験用(数字で確かめる)
 
 // 手の骨の線(太さは手の大きさに合わせる)と手のひらの中を、元の映像に戻す。手は本物なので色はさわらない
 function mixHands(hands, w, h, M, d) {
@@ -539,7 +553,8 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
     d[i * 4] = (y[i] + sh[0]) * 255; d[i * 4 + 1] = (y[N + i] + sh[1]) * 255; d[i * 4 + 2] = (y[2 * N + i] + sh[2]) * 255;
     d[i * 4 + 3] = MASK[i] * 255;
   }
-  mixLips(lm, w, h, M, d, sh, OWNMOUTH.on);
+  lipMask(lm, w, h, M);
+  if (lm && OWNMOUTH.on) mixArea(LIPS, 1.15, 1.3, lm, w, h, M, d, sh);
   if (HIGE.on) eraseBeard(d);
   if (BODYSKIN) whitenFace(d);
   if (lm && OWNEYES.on) { mixArea(EYE_L, 1.2, 1.9, lm, w, h, M, d, sh); mixArea(EYE_R, 1.2, 1.9, lm, w, h, M, d, sh); }
