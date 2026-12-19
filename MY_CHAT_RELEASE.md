@@ -172,3 +172,12 @@ UI tests updated for the new button text but not run here (deps not installed).
 - Secrets are trimmed before use, so a pasted trailing space/newline no longer reads
   as "key missing".
 49 api/auth tests pass; app.js start-up checked in a fake page. UI test suite not run.
+
+## Gemini Secret shape relaxed (2026-12-19)
+
+The user set MY_CHAT_GEMINI_API_KEY but the page kept saying "設定待ち". The check
+required the classic `AIza` + 35 characters form. It now accepts any 30-200 character
+key made of letters, digits, `.`, `_`, `-` (not starting with `sk-`); Google rejects a
+wrong key with 401/403. The session endpoint adds a boolean `geminiKeyPresent`, so the
+page can say "キーの形を読み取れません" (present but unreadable) instead of "設定待ち"
+(not visible to the deployment at all). 50 api/auth tests pass.

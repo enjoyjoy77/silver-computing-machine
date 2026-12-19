@@ -1,6 +1,7 @@
 // Keys come from the encrypted runtime Secret or an optional temporary request header.
 // Never log request bodies, Authorization headers, or upstream error bodies.
-export const geminiKeyConfigured = key => typeof key==='string' && /^AIza[A-Za-z0-9_-]{35}$/.test(key);
+// Accept any plausible Google key shape (not only the classic AIza... form); Google itself rejects a wrong key.
+export const geminiKeyConfigured = key => typeof key==='string' && /^(?!sk-)[A-Za-z0-9._-]{30,200}$/.test(key);
 const GEMINI_MODEL='gemini-3.5-flash-lite';
 // Nano Banana 3 is served only by the Interactions API (paid tier), checked 2026-12-17:
 // https://aistudio.google.com/docs/image-generation

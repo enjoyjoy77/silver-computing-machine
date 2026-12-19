@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const modelIds=['gpt-5.4-mini','gpt-5.4','gpt-6-luna','gpt-6.1-sol'];
   const modelPreference='my-chat.text-model.v1';
-  let selectedModel='gpt-5.4-mini', provider='openai',geminiKeyReady=false;
+  let selectedModel='gpt-5.4-mini', provider='openai',geminiKeyReady=false,geminiKeyPresent=false;
   const isGemini=()=>provider==='gemini';
   const geminiModels=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen','gemini-4-neon'],geminiPreference='my-chat.gemini-model.v1';let selectedGemini=geminiModels[0];
   try{const saved=window.localStorage.getItem(geminiPreference);if(geminiModels.includes(saved))selectedGemini=saved;}catch{}
@@ -74,8 +74,8 @@
     $('#auth-status').textContent = authState==='verified' ? '' : authState==='checking' ? 'ログイン状態を確認中です。送信は一時停止しています。' : '接続を確認できません。送信を停止しています。接続を再確認してください。';
     $('#auth-retry').hidden = authState==='verified';
     $('#finish-record').disabled = !recorder;
-    $('#key-status').textContent = isGemini()?(geminiKeyReady?'Geminiサーバーキー設定済み':'Geminiサーバーキー設定待ち（MY_CHAT_GEMINI_API_KEY）'):serverKeyReady ? 'サーバーキー設定済み・入力不要' : apiKey ? '共通キー入力済み・対応する全機能に使用（未検証）' : 'キー未入力';
-    $('#connection').textContent = isGemini()?(geminiKeyReady?'Gemini設定済み':'Gemini設定待ち'):serverKeyReady ? 'サーバーキー設定済み' : apiKey ? 'キー入力済み' : 'キー未入力';
+    $('#key-status').textContent = isGemini()?(geminiKeyReady?'Geminiサーバーキー設定済み':geminiKeyPresent?'Geminiのキーの形を読み取れません（MY_CHAT_GEMINI_API_KEY）':'Geminiサーバーキー設定待ち（MY_CHAT_GEMINI_API_KEY）'):serverKeyReady ? 'サーバーキー設定済み・入力不要' : apiKey ? '共通キー入力済み・対応する全機能に使用（未検証）' : 'キー未入力';
+    $('#connection').textContent = isGemini()?(geminiKeyReady?'Gemini設定済み':geminiKeyPresent?'Geminiキーの形が違う':'Gemini設定待ち'):serverKeyReady ? 'サーバーキー設定済み' : apiKey ? 'キー入力済み' : 'キー未入力';
     for(const option of $('#mode').options||[])option.disabled=isGemini()&&option.value==='web';
     $('#mode').disabled = busy || pending || !!recorder;
     $('#gemini-text-model').disabled=busy||pending||!!recorder;$('#gemini-image-model').disabled=busy||pending||!!recorder;
@@ -505,7 +505,7 @@
         if(epoch!==sessionEpoch||locked)return;
         if(r.status===401){lockScreen();return;}
         if(!r.ok)throw Error('connection');
-        const {expires,serverKeyConfigured,geminiKeyConfigured}=await r.json();if(epoch!==sessionEpoch||locked)return;
+        const {expires,serverKeyConfigured,geminiKeyConfigured,geminiKeyPresent:present}=await r.json();geminiKeyPresent=present===true;if(epoch!==sessionEpoch||locked)return;
         if(!Number.isSafeInteger(expires)||expires<=0||expires*1000>Date.now()+30*24*60*60*1000)throw Error('invalid session');
         const deadline=expires*1000;
         if(deadline<=Date.now()){lockScreen();return;}

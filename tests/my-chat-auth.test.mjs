@@ -160,6 +160,14 @@ test('server credential status is boolean, authenticated, non-cacheable and neve
  const f=fixture();const secret='sk-'+'SyntheticServerOnlyForUnitTest'.repeat(2);f.env.MY_CHAT_OPENAI_API_KEY=secret;f.env.MY_CHAT_GEMINI_API_KEY='AIza'+'SyntheticGoogleOnly'.padEnd(35,'x');
  assert.equal((await f.request('/my-chat/session')).status,401);
  const headers={Cookie:cookieFrom(await f.login())};let r=await f.request('/my-chat/session',{headers});assert.match(r.headers.get('cache-control'),/no-store/);
- let data=await r.json();assert.equal(data.serverKeyConfigured,true);assert.equal(data.geminiKeyConfigured,true);assert.ok(!JSON.stringify(data).includes(f.env.MY_CHAT_GEMINI_API_KEY));assert.deepEqual(Object.keys(data).sort(),['expires','geminiKeyConfigured','serverKeyConfigured']);assert.ok(!JSON.stringify(data).includes(secret));
+ let data=await r.json();assert.equal(data.serverKeyConfigured,true);assert.equal(data.geminiKeyConfigured,true);assert.ok(!JSON.stringify(data).includes(f.env.MY_CHAT_GEMINI_API_KEY));assert.deepEqual(Object.keys(data).sort(),['expires','geminiKeyConfigured','geminiKeyPresent','serverKeyConfigured']);assert.ok(!JSON.stringify(data).includes(secret));
  delete f.env.MY_CHAT_OPENAI_API_KEY;data=await (await f.request('/my-chat/session',{headers})).json();assert.equal(data.serverKeyConfigured,false);
+});
+
+test('Gemini Secret with spaces or a non-AIza shape is still read; empty is missing',async()=>{
+ const f=fixture();const headers={Cookie:cookieFrom(await f.login())};
+ for(const [value,configured,present] of [['  AIza'+'x'.repeat(35)+'\n',true,true],['AQ.'+'Ab12_-'.repeat(8),true,true],['   ',false,false],['short',false,true]]){
+  f.env.MY_CHAT_GEMINI_API_KEY=value;const data=await (await f.request('/my-chat/session',{headers})).json();
+  assert.equal(data.geminiKeyConfigured,configured,JSON.stringify(value));assert.equal(data.geminiKeyPresent,present);assert.ok(!JSON.stringify(data).includes(value.trim()||'@@'));
+ }
 });

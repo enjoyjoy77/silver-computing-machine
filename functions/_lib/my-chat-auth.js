@@ -128,7 +128,7 @@ export async function handleMyChat({ request, env }) {
     }
     if (api) return handleMyChatApi(request, db, current, fetch, trimSecret(env.MY_CHAT_OPENAI_API_KEY), trimSecret(env.MY_CHAT_GEMINI_API_KEY));
     if (method !== 'GET' && method !== 'HEAD') return json(405, 'Method not allowed');
-    if (path === '/my-chat/session') return response(JSON.stringify({ expires: current.expires, serverKeyConfigured: serverKeyConfigured(trimSecret(env.MY_CHAT_OPENAI_API_KEY)), geminiKeyConfigured: geminiKeyConfigured(trimSecret(env.MY_CHAT_GEMINI_API_KEY)) }), 200, 'application/json');
+    if (path === '/my-chat/session') return response(JSON.stringify({ expires: current.expires, serverKeyConfigured: serverKeyConfigured(trimSecret(env.MY_CHAT_OPENAI_API_KEY)), geminiKeyConfigured: geminiKeyConfigured(trimSecret(env.MY_CHAT_GEMINI_API_KEY)), geminiKeyPresent: typeof env.MY_CHAT_GEMINI_API_KEY==='string' && env.MY_CHAT_GEMINI_API_KEY.trim()!=='' }), 200, 'application/json');
     if (path === '/my-chat' && url.pathname !== '/my-chat/') return response(null, 308, undefined, { Location: '/my-chat/' });
     const name = path === '/my-chat' ? 'index.html' : path.slice('/my-chat/'.length);
     const asset = assets[name];
