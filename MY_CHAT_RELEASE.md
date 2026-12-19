@@ -155,3 +155,20 @@ While `busy`, render() appends a `.message.assistant.typing` bubble (three bounc
 dots, role=status, stops animating under prefers-reduced-motion). The send button
 shows `↑` (retry: `↻`) with aria-label/title 送信/再試行 instead of words that were cut off.
 UI tests updated for the new button text but not run here (deps not installed).
+
+## One-time cost notice, cost estimate, trimmed Secrets (2026-12-19)
+
+- Notice: once the send/cost checkbox is ticked in a browser, localStorage
+  `my-chat.consent-ack.v1`=1 and the notice is no longer shown (user request).
+  Requests still carry `consent:true`; the server checks are unchanged.
+- Estimate: answers now include sanitized `usage` (chat: input/output tokens, Gemini
+  output includes thoughts; OpenAI image: textIn/imageIn/imageOut). The page adds an
+  estimated USD cost per provider in localStorage `my-chat.cost.v1` (yen at 162/USD)
+  and shows "使用 約¥… ・残り 約¥…" in the header. Deposits are entered in Settings
+  (`my-chat.budget.v1`); "使った額を0に戻す" resets. Fixed guesses: Gemini image
+  $0.0336 (+ small per reference image), OpenAI image without usage $0.01,
+  transcription $0.0045, API read-aloud $0.015. Providers do not expose the real
+  balance to these keys, so this is an estimate only.
+- Secrets are trimmed before use, so a pasted trailing space/newline no longer reads
+  as "key missing".
+49 api/auth tests pass; app.js start-up checked in a fake page. UI test suite not run.

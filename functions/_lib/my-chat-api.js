@@ -11,6 +11,7 @@ const GEMINI_IMAGE_MODELS=Object.freeze(['gemini-nano-banana-3','gemini-nano-ban
 const GEMINI_MODELS=Object.freeze({'gemini-3.5-flash-lite':'MINIMAL','gemini-3.8-flash':'LOW','gemini-4-hydrogen':'LOW','gemini-4-neon':'LOW'});
 const GEMINI_OUTPUT=Object.freeze({'gemini-4-hydrogen':8192,'gemini-4-neon':8192});
 const ROOT = 'https://api.openai.com/v1/';
+const count = v => Number.isSafeInteger(v) && v >= 0 && v < 100000000 ? v : 0;
 export const serverKeyConfigured = key => typeof key==='string' && /^sk-[A-Za-z0-9_-]{20,240}$/.test(key);
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' };
 const result = (status, body) => new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
@@ -213,14 +214,15 @@ export async function handleMyChatApi(request, db, current, upstreamFetch = fetc
       if(gemini&&imageModel==='gemini-nano-banana-3'){const images=(Array.isArray(data.steps)?data.steps:[]).filter(s=>s?.type==='model_output').flatMap(s=>Array.isArray(s.content)?s.content:[]).filter(c=>c?.type==='image');if(data.status!=='completed'||images.length!==1||(images[0].mime_type!==undefined&&images[0].mime_type!=='image/png'))return result(502,{error:'Geminiの画像を取得できませんでした。自動再送はしていません。',code:'GEMINI_IMAGE_RESPONSE'});b64=images[0].data;}
       else if(gemini){const candidate=data.candidates?.[0],images=(candidate?.content?.parts||[]).filter(p=>p.thought!==true&&p.inlineData);if(candidate?.finishReason!=='STOP'||images.length!==1||images[0].inlineData.mimeType!=='image/png')return result(502,{error:'Geminiの画像を取得できませんでした。自動再送はしていません。',code:'GEMINI_IMAGE_RESPONSE'});b64=images[0].inlineData.data;}
       if (typeof b64 !== 'string' || b64.length > 15000000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || !b64.startsWith('iVBORw0KGgo')) return result(502,{error:'画像を読み取れませんでした。自動再送はしていません。'});
-      return result(200,{image:imageData('data:image/png;base64,'+b64,11*1024*1024),text:'画像を生成しました。'});
+      const u=data.usage||{};return result(200,{image:imageData('data:image/png;base64,'+b64,11*1024*1024),text:'画像を生成しました。',usage:gemini?undefined:{textIn:count(u.input_tokens_details?.text_tokens),imageIn:count(u.input_tokens_details?.image_tokens),imageOut:count(u.output_tokens)}});
     }
     const candidate=gemini?data.candidates?.[0]:null;
     if(gemini && (!candidate || !['STOP','MAX_TOKENS'].includes(candidate.finishReason)))return result(502,{error:'Geminiから回答を取得できませんでした。安全性制限または応答の中断の可能性があります。',code:'GEMINI_NO_ANSWER'});
     const parsed=gemini?{text:(candidate.content?.parts||[]).filter(p=>p.thought!==true&&typeof p.text==='string').map(p=>p.text).join(''),citations:[]}:endpoint === 'responses' ? responseText(data) : {text:data.text,citations:[]};
     const {text,citations}=parsed;
     if (typeof text !== 'string' || !text.trim()) return result(502, { error: '回答を取得できませんでした。自動再送はしていません。' });
-    return result(200, { text: text.slice(0, endpoint === 'responses' ? 8000 : LIMITS.text), citations, truncated: gemini?candidate.finishReason==='MAX_TOKENS':data.status === 'incomplete' });
+    const um=data.usageMetadata||{},usage=gemini?{input:count(um.promptTokenCount),output:count(um.candidatesTokenCount)+count(um.thoughtsTokenCount)}:endpoint==='responses'?{input:count(data.usage?.input_tokens),output:count(data.usage?.output_tokens)}:undefined;
+    return result(200, { usage, text: text.slice(0, endpoint === 'responses' ? 8000 : LIMITS.text), citations, truncated: gemini?candidate.finishReason==='MAX_TOKENS':data.status === 'incomplete' });
   } catch {
     if (controller.signal.aborted) return result(504, { error: '送信を停止したか、応答が時間切れになりました。処理済み分の料金が発生する場合があります。', code: 'REQUEST_ABORTED' });
     const errors = {

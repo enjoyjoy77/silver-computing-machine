@@ -289,3 +289,13 @@ test('Gemini image model choice: 2.1 uses generateContent, unknown or OpenAI mod
 test('Gemini 4 Hydrogen and Neon use LOW thinking and a larger output cap',async()=>{
  for(const model of ['gemini-4-hydrogen','gemini-4-neon']){const f=setup();const r=await f.run({path:'gemini/chat',body:JSON.stringify({model,messages:[{role:'user',content:'hello'}]})},async(url,o)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent');const p=JSON.parse(o.body);assert.equal(p.generationConfig.thinkingConfig.thinkingLevel,'LOW');assert.equal(p.generationConfig.maxOutputTokens,8192);return geminiAnswer();},key,googleKey);assert.equal(r.status,200);}
 });
+
+test('answers carry sanitized token usage for the cost estimate',async()=>{
+ const f=setup();
+ let r=await f.run({path:'gemini/chat',body:JSON.stringify({messages:[{role:'user',content:'hello'}]})},async()=>Response.json({candidates:[{finishReason:'STOP',content:{parts:[{text:'hi'}]}}],usageMetadata:{promptTokenCount:10,candidatesTokenCount:5,thoughtsTokenCount:7}}),key,googleKey);
+ assert.deepEqual((await r.json()).usage,{input:10,output:12});
+ r=await f.run({},async()=>Response.json({output:[{type:'message',content:[{type:'output_text',text:'x'}]}],usage:{input_tokens:3,output_tokens:-9}}),key,googleKey);
+ assert.deepEqual((await r.json()).usage,{input:3,output:0});
+ r=await f.run({path:'image',body:JSON.stringify({prompt:'cat',consent:true})},async()=>Response.json({data:[{b64_json:png}],usage:{output_tokens:272,input_tokens_details:{text_tokens:20,image_tokens:0}}}),key,googleKey);
+ assert.deepEqual((await r.json()).usage,{textIn:20,imageIn:0,imageOut:272});
+});

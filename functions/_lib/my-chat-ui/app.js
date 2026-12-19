@@ -31,6 +31,20 @@
     if(!sessionReady())throw Error('ログイン状態を確認できるまで送信を停止しています。「接続を再確認」を押してください。');
   }
   const acknowledgements=new Set();let disclosedScope='',detailsOpen=false,noticeDismissed=false;
+  const consentForever='my-chat.consent-ack.v1';let consentAlways=false;try{consentAlways=window.localStorage.getItem(consentForever)==='1';}catch{}
+  const acked=scope=>consentAlways||acknowledgements.has(scope);
+  const rememberConsent=()=>{consentAlways=true;try{window.localStorage.setItem(consentForever,'1');}catch{}};
+  // Estimates only, from official standard prices checked 2026-12-19 (USD per 1M tokens).
+  // https://developers.openai.com/api/docs/pricing  https://aistudio.google.com/docs/pricing
+  const YEN_PER_USD=162,PRICE={'gpt-5.4-mini':[0.75,4.5],'gpt-5.4':[2.5,15],'gpt-6-luna':[0.1,0.5],'gpt-6.1-sol':[2,10],'gemini-3.5-flash-lite':[0.3,2.5],'gemini-3.8-flash':[0.75,3.75],'gemini-4-hydrogen':[1.5,7.5],'gemini-4-neon':[3,15]};
+  const costStore='my-chat.cost.v1',budgetStore='my-chat.budget.v1';
+  const readJson=(k)=>{try{const v=JSON.parse(window.localStorage.getItem(k)||'{}');return v&&typeof v==='object'?v:{};}catch{return {};}};
+  const num=v=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:0;
+  function addCost(who,usd){if(!(usd>0))return;const c=readJson(costStore);c[who]=num(c[who])+usd;try{window.localStorage.setItem(costStore,JSON.stringify(c));}catch{}}
+  function chatCost(model,usage,web){const p=PRICE[model];const t=p&&usage?(num(usage.input)*p[0]+num(usage.output)*p[1])/1e6:0;return t+(web?0.01:0);}
+  function imageCost(gemini,usage,refs){if(gemini)return 0.0336+refs*0.0017;if(!usage)return 0.01;return (num(usage.textIn)*5+num(usage.imageIn)*8+num(usage.imageOut)*30)/1e6;}
+  function showCost(){const c=readJson(costStore),b=readJson(budgetStore),who=isGemini()?'gemini':'openai',used=num(c[who])*YEN_PER_USD,budget=num(b[who]);const el=$('#cost-estimate');el.hidden=!(used>0||budget>0);el.textContent='使用 約¥'+used.toFixed(used<10?1:0)+(budget>0?'・残り 約¥'+Math.max(0,budget-used).toFixed(0):'');}
+
   const imageItems=()=>attachment?.kind==='images'?attachment.items:[];
   const consentScope=()=>isGemini()?'gemini:'+selectedGemini+':'+selectedGeminiImage+':'+mode()+':'+(attachment?.kind||'text')+':'+imageItems().length:mode()==='chat'?(attachment?'attachment:'+attachment.kind+':'+imageItems().length+':'+selectedModel:''):mode()==='web'?'web:'+selectedModel:mode()==='edit'?'edit:'+imageItems().length:mode();
   const mode = () => $('#mode').value || 'chat';
@@ -41,7 +55,7 @@
   function closeMenu() { document.body.classList.remove('menu-open'); $('#menu').setAttribute('aria-expanded', 'false'); }
   function update() {
     if (locked) return;
-    updateOutfit();
+    updateOutfit();showCost();
     $('#provider-cost').textContent='送信すると'+(isGemini()?'Google Gemini':'OpenAI')+' APIの料金が発生します。';
     $('#provider').value=provider;$('#provider').disabled=busy||pending||!!recorder||historyLoading||historyClearing;
     $('#openai-model').hidden=isGemini();$('#gemini-model').hidden=!isGemini();
@@ -69,10 +83,10 @@
     $('#attach').disabled = busy || pending || !!recorder;
     const scope=consentScope(),special=!!scope;
     if(scope!==disclosedScope){disclosedScope=scope;detailsOpen=false;$('#send-consent').checked=false;}
-    if(acknowledgements.has(scope))$('#send-consent').checked=true;
-    $('#consent-details').hidden=!special||noticeDismissed;
-    $('#consent-details').textContent=acknowledgements.has(scope)?'確認済み・送信内容／料金':'送信内容・料金';
-    $('#consent-row').hidden=!special||noticeDismissed||(acknowledgements.has(scope)&&!detailsOpen);
+    if(acked(scope))$('#send-consent').checked=true;
+    $('#consent-details').hidden=!special||noticeDismissed||consentAlways;
+    $('#consent-details').textContent=acked(scope)?'確認済み・送信内容／料金':'送信内容・料金';
+    $('#consent-row').hidden=!special||noticeDismissed||(acked(scope)&&!detailsOpen);
     $('#consent-details').setAttribute('aria-expanded',String(!$('#consent-row').hidden));
     $('#send-details').textContent = isGemini()?((mode()==='image'||mode()==='edit')?'Google Gemini画像APIへ指示と選択した参照画像を送信します。画像料金が発生します。1K・正方形・出力1枚。サイト独自の回数上限はありません。提供元の制限は適用されます。':'このGemini会話と今回選んだ添付をGoogle Gemini APIへ送信します。API料金とGoogleのデータ取扱条件が適用されます。添付の原本は履歴に保存しません。'):mode() === 'image' || mode() === 'edit'
       ? 'OpenAIの画像APIに指示' + (mode()==='edit' ? 'と選択した参照画像（最大4枚）' : '') + 'を送信します。別途画像料金。1024px・下書き品質・1枚。サイト独自の回数上限はありません。提供元の制限は適用されます。'
@@ -220,12 +234,12 @@
     noticeDismissed=false;update();
     const selected=mode();
     if(isGemini()&&!['chat','image','edit'].includes(selected))throw Error('Geminiではこの機能は未対応です。');
-    if (consentScope() && !acknowledgements.has(consentScope()) && !$('#send-consent').checked) throw Error('送信内容と料金を確認し、チェックを入れてください。');
+    if (consentScope() && !acked(consentScope()) && !$('#send-consent').checked) throw Error('送信内容と料金を確認し、チェックを入れてください。');
     if (selected === 'web' && attachment) throw Error('添付ファイルを外してからWeb検索してください。');
     if (selected === 'image' && attachment) throw Error('新しく画像を作る場合は添付を外してください。編集する場合は「画像編集」を選んでください。');
     if (selected === 'edit' && !imageItems().length) throw Error('参照する画像を1〜4枚添付してください。');
     if ((selected === 'image'||selected === 'edit') && text.length > 2000) throw Error('画像の指示は2000文字以内にしてください。');
-    if(consentScope()&&$('#send-consent').checked)acknowledgements.add(consentScope());
+    if(consentScope()&&$('#send-consent').checked){acknowledgements.add(consentScope());rememberConsent();}
     if(retryPending && !window.confirm('前の送信結果は確認できていません。処理済みの場合、再送で料金が重複する可能性があります。現在の入力・添付を送信しますか？')){status('再試行を取り消しました。入力・添付・キーは保持しています。');return;}
     let chat = chats.find(c => c.id === active);
     if (!chat) { chat = { id: ++sequence, provider, title: text.slice(0, 25), messages: [] }; chats.unshift(chat); active = chat.id; }
@@ -237,6 +251,7 @@
     const data = await api(imageRequest?'image':'chat', JSON.stringify(payload), apiKey, 'application/json', controller.signal);
     if (stopped || controller.signal.aborted) return;
     retryPending=false;
+    addCost(isGemini()?'gemini':'openai',imageRequest?imageCost(isGemini(),data.usage,selected==='edit'?imageItems().length:0):chatCost(isGemini()?selectedGemini:selectedModel,data.usage,selected==='web'));
     chat.messages.push({ role: 'user', content: text }, { role: 'assistant', content: data.text, citations:data.citations, image:data.image });
     detailsOpen=false;noticeDismissed=true;clearAttachment();$('#send-consent').checked=false;$('#prompt').value = ''; lastAnswer = data.text;$('#speech-consent').checked=false; historyVersion++;historyDirty=true;render();saveHistory();update();
     status(data.truncated ? '回答が長いため上限で終了しました。' : '回答しました。'); if (readAloud) speak();
@@ -277,7 +292,7 @@
         if (!blob.size) { status('音声がありません。もう一度録音してください。'); return; }
         operation(async () => {
           status('音声を文字にしています…');
-          const data = await api('transcribe', blob, apiKey, blob.type, controller.signal);
+          const data = await api('transcribe', blob, apiKey, blob.type, controller.signal);addCost('openai',0.0045);
           if (stopped) return; $('#prompt').value = data.text; await send(data.text, true);
         });
       };
@@ -315,9 +330,11 @@
     finally{historyRequests.delete(aborter);if(epoch===sessionEpoch&&revision===historyGeneration){historyClearing=false;update();}}
   };
   $('#consent-details').onclick=()=>{detailsOpen=!detailsOpen;update();};
-  $('#send-consent').onchange=()=>{const scope=consentScope();if(!scope)return;if($('#send-consent').checked){acknowledgements.add(scope);detailsOpen=false;}else acknowledgements.delete(scope);update();};
+  $('#send-consent').onchange=()=>{const scope=consentScope();if(!scope)return;if($('#send-consent').checked){acknowledgements.add(scope);rememberConsent();detailsOpen=false;}else acknowledgements.delete(scope);update();};
   $('#provider').onchange=()=>{const next=$('#provider').value;if(busy||pending||recorder||historyLoading||historyClearing||!['openai','gemini'].includes(next)){$('#provider').value=provider;return;}if(next===provider)return;if(($('#prompt').value.trim()||attachment)&&!window.confirm('提供元を変更すると新しい会話になります。未送信の入力・添付を消して切り替えますか？')){$('#provider').value=provider;return;}resetOutfit();provider=next;active=null;lastAnswer='';retryPending=false;$('#mode').value='chat';$('#prompt').value='';clearAttachment();render();status(next==='gemini'?'Geminiの新しい会話です。Googleへ送信します。':'OpenAIの新しい会話です。');};
   $('#mode').onchange = () => {if(isGemini()&&mode()==='web'){$('#mode').value='chat';status('GeminiのWeb検索は未対応です。OpenAIには送信しません。');}noticeDismissed=false;$('#send-consent').checked=false;update();};
+  for(const who of ['openai','gemini']){const input=$('#budget-'+who);input.value=num(readJson(budgetStore)[who])||'';input.onchange=()=>{const b=readJson(budgetStore),v=Number(input.value);b[who]=Number.isFinite(v)&&v>0?Math.round(v):0;try{window.localStorage.setItem(budgetStore,JSON.stringify(b));}catch{}update();};}
+  $('#cost-reset').onclick=()=>{if(!window.confirm('使った額の見積もりを0に戻しますか？'))return;try{window.localStorage.removeItem(costStore);}catch{}update();};
   $('#gemini-image-model').onchange=()=>{const next=$('#gemini-image-model').value;if(busy||pending||recorder||!geminiImageModels.includes(next)){$('#gemini-image-model').value=selectedGeminiImage;return;}selectedGeminiImage=next;try{window.localStorage.setItem(geminiImagePreference,next);}catch{}update();status('Gemini画像モデルを変更しました。モデルごとに料金・利用資格が異なります。');};
   $('#gemini-text-model').onchange=()=>{const next=$('#gemini-text-model').value;if(busy||pending||recorder||!geminiModels.includes(next)){$('#gemini-text-model').value=selectedGemini;return;}selectedGemini=next;try{window.localStorage.setItem(geminiPreference,next);}catch{}update();status('Geminiモデルを変更しました。モデルごとに料金・利用資格が異なります。');};
   $('#model').onchange=()=>{
@@ -454,7 +471,7 @@
       if(!lastAnswer||lastAnswer.length>1000)throw Error('API読み上げは1000文字以内の直前の回答が対象です。');
       if(!$('#speech-consent').checked)throw Error('回答の送信と音声合成の追加料金を確認してください。');
       clearSpeech();synth?.cancel();status('AI音声を作っています…');
-      const blob=await api('speech',JSON.stringify({text:lastAnswer,consent:true}),apiKey,'application/json',controller.signal);
+      const blob=await api('speech',JSON.stringify({text:lastAnswer,consent:true}),apiKey,'application/json',controller.signal);addCost('openai',0.015);
       if(stopped)return;$('#speech-consent').checked=false;
       speechURL=URL.createObjectURL(blob);speechAudio=new Audio(speechURL);speechAudio.onended=clearSpeech;speechAudio.onerror=()=>{clearSpeech();status('音声を再生できませんでした。自動で再送していません。');};
       try {await speechAudio.play();status('AIが生成した音声を再生しています。');}catch {clearSpeech();throw Error('ブラウザーで音声を再生できませんでした。端末の「もう一度読む」を利用できます。');}
