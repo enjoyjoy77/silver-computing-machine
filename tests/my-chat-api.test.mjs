@@ -285,3 +285,7 @@ test('Gemini image model choice: 2.1 uses generateContent, unknown or OpenAI mod
  const r3=await f.run({path:'gemini/image',body:JSON.stringify({prompt:'synthetic image',consent:true,model:'gemini-nano-banana-3'})},async(url)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/interactions');return Response.json({status:'completed',steps:[{type:'model_output',content:[{type:'image',mime_type:'image/png',data:png}]}]});},key,googleKey);assert.equal(r3.status,200);
  for(const [path,model] of [['gemini/image','gemini-nano-banana-9'],['gemini/image','__proto__']])assert.equal((await f.run({path,body:JSON.stringify({prompt:'x',consent:true,model})},()=>{throw Error('must not send');},key,googleKey)).status,400);
 });
+
+test('Gemini 4 Hydrogen and Neon use LOW thinking and a larger output cap',async()=>{
+ for(const model of ['gemini-4-hydrogen','gemini-4-neon']){const f=setup();const r=await f.run({path:'gemini/chat',body:JSON.stringify({model,messages:[{role:'user',content:'hello'}]})},async(url,o)=>{assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent');const p=JSON.parse(o.body);assert.equal(p.generationConfig.thinkingConfig.thinkingLevel,'LOW');assert.equal(p.generationConfig.maxOutputTokens,8192);return geminiAnswer();},key,googleKey);assert.equal(r.status,200);}
+});

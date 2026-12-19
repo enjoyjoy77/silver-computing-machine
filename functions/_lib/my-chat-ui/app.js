@@ -5,7 +5,7 @@
   const modelPreference='my-chat.text-model.v1';
   let selectedModel='gpt-5.4-mini', provider='openai',geminiKeyReady=false;
   const isGemini=()=>provider==='gemini';
-  const geminiModels=['gemini-3.5-flash-lite','gemini-3.8-flash'],geminiPreference='my-chat.gemini-model.v1';let selectedGemini=geminiModels[0];
+  const geminiModels=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen','gemini-4-neon'],geminiPreference='my-chat.gemini-model.v1';let selectedGemini=geminiModels[0];
   try{const saved=window.localStorage.getItem(geminiPreference);if(geminiModels.includes(saved))selectedGemini=saved;}catch{}
   $('#gemini-text-model').value=selectedGemini;
   const geminiImageModels=['gemini-nano-banana-3','gemini-nano-banana-2.1'],geminiImagePreference='my-chat.gemini-image-model.v1';let selectedGeminiImage=geminiImageModels[0];

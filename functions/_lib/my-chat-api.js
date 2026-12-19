@@ -6,7 +6,10 @@ const GEMINI_MODEL='gemini-3.5-flash-lite';
 // https://aistudio.google.com/docs/image-generation
 // Nano Banana 2.1 stays on generateContent. Default is 3.
 const GEMINI_IMAGE_MODELS=Object.freeze(['gemini-nano-banana-3','gemini-nano-banana-2.1']), GEMINI_API_REVISION='2026-05-20';
-const GEMINI_MODELS=Object.freeze({'gemini-3.5-flash-lite':'MINIMAL','gemini-3.8-flash':'LOW'});
+// Gemini 4 models reject MINIMAL; thinking counts toward maxOutputTokens, so they get a larger cap.
+// https://aistudio.google.com/docs/thinking (checked 2026-12-19)
+const GEMINI_MODELS=Object.freeze({'gemini-3.5-flash-lite':'MINIMAL','gemini-3.8-flash':'LOW','gemini-4-hydrogen':'LOW','gemini-4-neon':'LOW'});
+const GEMINI_OUTPUT=Object.freeze({'gemini-4-hydrogen':8192,'gemini-4-neon':8192});
 const ROOT = 'https://api.openai.com/v1/';
 export const serverKeyConfigured = key => typeof key==='string' && /^sk-[A-Za-z0-9_-]{20,240}$/.test(key);
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, private', 'X-Content-Type-Options': 'nosniff' };
@@ -136,7 +139,7 @@ export async function handleMyChatApi(request, db, current, upstreamFetch = fetc
         if (data.consent !== true) return result(400,{error:'検索の追加料金と送信を確認してください。'});
         feature='web'; payload.tools=[{type:'web_search',search_context_size:'low'}]; payload.tool_choice='required'; payload.max_tool_calls=1;
       }
-      body = JSON.stringify(gemini ? {contents:input.map(m=>({role:m.role==='assistant'?'model':'user',parts:typeof m.content==='string'?[{text:m.content}]:m.content.map(p=>p.type==='input_text'?{text:p.text}:{inlineData:{mimeType:'image/png',data:p.image_url.slice(22)}})})),generationConfig:{maxOutputTokens:LIMITS.output,thinkingConfig:{thinkingLevel:GEMINI_MODELS[model]}}} : payload);
+      body = JSON.stringify(gemini ? {contents:input.map(m=>({role:m.role==='assistant'?'model':'user',parts:typeof m.content==='string'?[{text:m.content}]:m.content.map(p=>p.type==='input_text'?{text:p.text}:{inlineData:{mimeType:'image/png',data:p.image_url.slice(22)}})})),generationConfig:{maxOutputTokens:Object.hasOwn(GEMINI_OUTPUT,model)?GEMINI_OUTPUT[model]:LIMITS.output,thinkingConfig:{thinkingLevel:GEMINI_MODELS[model]}}} : payload);
       headers['Content-Type'] = 'application/json'; endpoint = 'responses';
     } else if (path.endsWith('/image')) {
       if (!request.headers.get('content-type')?.startsWith('application/json')) return result(415,{error:'JSONで送信してください。'});

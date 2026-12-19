@@ -137,3 +137,14 @@ Interactions API) or Nano Banana 2.1 (generateContent, the earlier request shape
 The page sends `model` only on Gemini image requests; the server allowlists both
 and rejects anything else with 400. OpenAI image requests still ignore `model`.
 47 api/auth tests pass.
+
+## Gemini 4 Hydrogen / Neon text models (2026-12-19)
+
+Added `gemini-4-hydrogen` and `gemini-4-neon` to the Gemini chat allowlist and picker
+(generateContent, unchanged request shape). Both reject MINIMAL thinking, so LOW is sent.
+Thinking counts toward maxOutputTokens; these two get 8192 instead of 1200 so short
+answers are not cut off (only generated tokens are billed). Neon is paid tier only
+($3 / $15 per 1M in/out). Docs: https://aistudio.google.com/docs/thinking ,
+https://aistudio.google.com/docs/whats-new-gemini-4-neon ,
+https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-hydrogen
+48 api/auth tests pass. No real Google call was made.
