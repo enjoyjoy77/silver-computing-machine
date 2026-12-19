@@ -3,7 +3,7 @@
   const $ = s => document.querySelector(s);
   const modelIds=['gpt-5.4-mini','gpt-5.4','gpt-6-luna','gpt-6.1-sol'];
   const modelPreference='my-chat.text-model.v1';
-  let selectedModel='gpt-5.4-mini', provider='openai',geminiKeyReady=false,geminiKeyPresent=false;
+  let selectedModel='gpt-5.4-mini', provider='gemini',geminiKeyReady=false,geminiKeyPresent=false;
   const isGemini=()=>provider==='gemini';
   const geminiModels=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen','gemini-4-neon'],geminiPreference='my-chat.gemini-model.v1';let selectedGemini=geminiModels[0];
   try{const saved=window.localStorage.getItem(geminiPreference);if(geminiModels.includes(saved))selectedGemini=saved;}catch{}

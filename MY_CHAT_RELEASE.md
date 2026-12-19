@@ -181,3 +181,8 @@ key made of letters, digits, `.`, `_`, `-` (not starting with `sk-`); Google rej
 wrong key with 401/403. The session endpoint adds a boolean `geminiKeyPresent`, so the
 page can say "キーの形を読み取れません" (present but unreadable) instead of "設定待ち"
 (not visible to the deployment at all). 50 api/auth tests pass.
+
+## Default provider Gemini (2026-12-19)
+
+A new chat now starts on Gemini (provider default and the first option in the picker). Old
+chats without a stored provider still open as OpenAI. 50 api/auth tests pass.
