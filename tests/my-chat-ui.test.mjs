@@ -314,26 +314,26 @@ test('real history module integration restores A/B and persists C in IndexedDB w
 test('failed chat retains draft attachment and key; retry confirms, cancels and deduplicates without reload',async()=>{
  let attempt=0,resolve;const f=fixture(()=>{attempt++;if(attempt===1)return Response.json({error:'upstream failed (UPSTREAM_HTTP_500)'},{status:502});return new Promise(r=>resolve=r);});await f.keys();
  f.el('file').files=[{name:'synthetic.txt',size:4,text:async()=> 'test'}];await f.el('file').onchange();f.el('send-consent').checked=true;f.el('prompt').value='read';f.el('composer').requestSubmit();await tick();
- assert.equal(f.calls.length,1);assert.equal(f.el('prompt').value,'read');assert.equal(f.el('send').textContent,'再試行');assert.match(f.el('status').textContent,/再読み込みせず/);
+ assert.equal(f.calls.length,1);assert.equal(f.el('prompt').value,'read');assert.equal(f.el('send').textContent,'↻');assert.match(f.el('status').textContent,/再読み込みせず/);
  f.window.confirm=()=>false;f.el('composer').requestSubmit();await tick();assert.equal(f.calls.length,1);
  f.window.confirm=()=>true;f.el('composer').requestSubmit();f.el('composer').requestSubmit();await tick();assert.equal(f.calls.length,2);assert.equal(f.calls[1].opts.headers['X-My-Chat-Key'],key);assert.equal(f.calls[1].opts.body,f.calls[0].opts.body);
- resolve(Response.json({text:'recovered'}));await tick();assert.equal(f.el('prompt').value,'');assert.equal(f.el('send').textContent,'送信');assert.equal(f.redirects.length,0);
+ resolve(Response.json({text:'recovered'}));await tick();assert.equal(f.el('prompt').value,'');assert.equal(f.el('send').textContent,'↑');assert.equal(f.redirects.length,0);
 });
 test('network errors, timeout and stop offer manual retry but never automatically resend',async()=>{
  for(const mode of ['network','timeout','stop']){
   const f=fixture((u,o)=>mode==='network'?Promise.reject(new TypeError('private network detail')):new Promise((r,j)=>o.signal.addEventListener('abort',()=>j(new DOMException('aborted','AbortError')))));await f.keys();f.el('prompt').value='hello';f.el('composer').requestSubmit();await tick();
   if(mode==='timeout')f.timers.filter(t=>t.ms===200000).at(-1).f();if(mode==='stop')f.el('stop').click();await tick();
-  assert.equal(f.calls.length,1);assert.equal(f.el('prompt').value,'hello');assert.equal(f.el('send').textContent,'再試行');assert.match(f.el('status').textContent,/料金/);assert.ok(!f.el('status').textContent.includes('private network detail'));
+  assert.equal(f.calls.length,1);assert.equal(f.el('prompt').value,'hello');assert.equal(f.el('send').textContent,'↻');assert.match(f.el('status').textContent,/料金/);assert.ok(!f.el('status').textContent.includes('private network detail'));
  }
 });
 test('local and confirmed server validation errors are not uncertain sends; revocation clears retry and key',async()=>{
- const f=fixture(()=>Response.json({error:'invalid request'},{status:400}));await f.keys();f.el('prompt').value='x'.repeat(4001);f.el('composer').requestSubmit();await tick();assert.equal(f.calls.length,0);assert.equal(f.el('send').textContent,'送信');
- f.el('prompt').value='hello';f.el('composer').requestSubmit();await tick();assert.equal(f.el('send').textContent,'送信');
+ const f=fixture(()=>Response.json({error:'invalid request'},{status:400}));await f.keys();f.el('prompt').value='x'.repeat(4001);f.el('composer').requestSubmit();await tick();assert.equal(f.calls.length,0);assert.equal(f.el('send').textContent,'↑');
+ f.el('prompt').value='hello';f.el('composer').requestSubmit();await tick();assert.equal(f.el('send').textContent,'↑');
  const revoked=fixture(()=>Response.json({error:'expired'},{status:401}));await revoked.keys();revoked.el('prompt').value='hello';revoked.el('composer').requestSubmit();await tick();assert.deepEqual(revoked.redirects,['/my-chat/']);assert.equal(revoked.el('prompt').value,'');assert.equal(revoked.calls.length,1);
 });
 
 test('image retry retains selected images and ignores a late response after stop',async()=>{
- let resolve;const f=fixture(()=>new Promise(r=>resolve=r));await f.keys();f.el('mode').value='edit';f.el('mode').onchange();f.el('file').files=[{name:'synthetic.png',size:20,type:'image/png'}];await f.el('file').onchange();f.el('send-consent').checked=true;f.el('prompt').value='edit';f.el('composer').requestSubmit();await tick();f.el('stop').click();resolve(Response.json({text:'late',image:'data:image/png;base64,invalid'}));await tick();assert.equal(f.el('prompt').value,'edit');assert.equal(f.el('send').textContent,'再試行');assert.equal(f.el('messages').children.length,0);assert.ok(f.el('attachment-preview').children.length>0);assert.equal(f.calls.length,1);
+ let resolve;const f=fixture(()=>new Promise(r=>resolve=r));await f.keys();f.el('mode').value='edit';f.el('mode').onchange();f.el('file').files=[{name:'synthetic.png',size:20,type:'image/png'}];await f.el('file').onchange();f.el('send-consent').checked=true;f.el('prompt').value='edit';f.el('composer').requestSubmit();await tick();f.el('stop').click();resolve(Response.json({text:'late',image:'data:image/png;base64,invalid'}));await tick();assert.equal(f.el('prompt').value,'edit');assert.equal(f.el('send').textContent,'↻');assert.equal(f.el('messages').children.length,0);assert.ok(f.el('attachment-preview').children.length>0);assert.equal(f.calls.length,1);
 });
 
 
@@ -351,7 +351,7 @@ test('Gemini missing config and unsupported audio/search fail without OpenAI fal
 });
 test('Gemini image edit uses only Gemini, retains draft on failure and blocks provider switch while busy',async()=>{
  let resolve;const f=fixture(()=>new Promise(r=>resolve=r));await f.keys();f.setSession(()=>Response.json({expires:Math.floor(Date.now()/1000)+28800,geminiKeyConfigured:true}));await f.windowEvents.pageshow();f.el('provider').value='gemini';f.el('provider').onchange();f.el('mode').value='edit';f.el('mode').onchange();f.el('file').files=[{name:'s.png',size:20,type:'image/png'}];await f.el('file').onchange();f.el('prompt').value='edit';f.el('send-consent').checked=true;f.el('composer').requestSubmit();await tick();assert.equal(f.calls[0].url,'/api/my-chat/gemini/image');assert.equal(f.calls[0].opts.headers['X-My-Chat-Key'],undefined);
- f.el('provider').value='openai';f.el('provider').onchange();assert.equal(f.el('provider').value,'gemini');resolve(Response.json({error:'synthetic failure'},{status:502}));await tick();assert.equal(f.el('prompt').value,'edit');assert.equal(f.el('send').textContent,'再試行');assert.equal(f.calls.length,1);
+ f.el('provider').value='openai';f.el('provider').onchange();assert.equal(f.el('provider').value,'gemini');resolve(Response.json({error:'synthetic failure'},{status:502}));await tick();assert.equal(f.el('prompt').value,'edit');assert.equal(f.el('send').textContent,'↻');assert.equal(f.calls.length,1);
 });
 
 test('restored Gemini conversation restores provider and cannot route to OpenAI by default',async()=>{
@@ -429,7 +429,7 @@ test('outfit conversion is canceled by stop/provider change/logout and does not 
 });
 test('outfit generation preserves current draft on cancel and failed generation keeps retryable pair',async()=>{
  const f=fixture(()=>Response.json({error:'synthetic'},{status:502}));await f.keys();await outfitSelection(f,'face',[dropImage()]);await outfitSelection(f,'clothes',[dropImage()]);f.el('prompt').value='old draft';f.el('outfit-height').value='165';f.el('outfit-consent').checked=true;f.window.confirm=()=>false;await f.el('outfit-generate').onclick();assert.equal(f.calls.length,0);assert.equal(f.el('prompt').value,'old draft');
- f.window.confirm=()=>true;await f.el('outfit-generate').onclick();assert.equal(f.calls.length,1);assert.match(f.el('prompt').value,/165cm/);assert.equal(f.el('attachment-preview').children[0].textContent,'2枚');assert.equal(f.el('send').textContent,'再試行');
+ f.window.confirm=()=>true;await f.el('outfit-generate').onclick();assert.equal(f.calls.length,1);assert.match(f.el('prompt').value,/165cm/);assert.equal(f.el('attachment-preview').children[0].textContent,'2枚');assert.equal(f.el('send').textContent,'↻');
 });
 
 test('outfit random candidate index is used, single file is deterministic, invalid pixels never attach',async()=>{

@@ -148,3 +148,10 @@ answers are not cut off (only generated tokens are billed). Neon is paid tier on
 https://aistudio.google.com/docs/whats-new-gemini-4-neon ,
 https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-hydrogen
 48 api/auth tests pass. No real Google call was made.
+
+## Waiting dots and arrow send button (2026-12-19)
+
+While `busy`, render() appends a `.message.assistant.typing` bubble (three bouncing
+dots, role=status, stops animating under prefers-reduced-motion). The send button
+shows `↑` (retry: `↻`) with aria-label/title 送信/再試行 instead of words that were cut off.
+UI tests updated for the new button text but not run here (deps not installed).

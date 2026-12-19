@@ -45,7 +45,7 @@
     $('#provider-cost').textContent='送信すると'+(isGemini()?'Google Gemini':'OpenAI')+' APIの料金が発生します。';
     $('#provider').value=provider;$('#provider').disabled=busy||pending||!!recorder||historyLoading||historyClearing;
     $('#openai-model').hidden=isGemini();$('#gemini-model').hidden=!isGemini();
-    $('#send').textContent=retryPending?'再試行':'送信';
+    $('#send').textContent=retryPending?'↻':'↑';$('#send').setAttribute('aria-label',retryPending?'再試行':'送信');$('#send').title=retryPending?'再試行':'送信';
     $('#send').disabled = (historyClearing||historyLoading) || !sessionReady() || busy || pending || !!recorder || attachmentLoading || outfitLoading || !$('#prompt').value.trim();
     $('#new').disabled = historyClearing || historyLoading || busy || pending || !!recorder;
     $('#voice').disabled=isGemini();
@@ -161,6 +161,7 @@
       if (m.citations?.length || m.image) appendAnswer(el,m,m.image?imageDownloadName(chat,++imageNumber,m.image):undefined); else el.textContent = m.content;
       $('#messages').append(el);
     }
+    if (busy) { const t=document.createElement('div'); t.className='message assistant typing'; t.setAttribute('role','status'); t.setAttribute('aria-label','応答を待っています'); for(let i=0;i<3;i++)t.append(document.createElement('span')); $('#messages').append(t); }
     $('#conversation').scrollTop = $('#conversation').scrollHeight; update();
   }
   function clearKeys() { apiKey = ''; $('#api-key').value = ''; update(); }
