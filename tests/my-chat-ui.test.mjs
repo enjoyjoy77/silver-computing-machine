@@ -384,7 +384,7 @@ test('nonimage, mixed, excessive and oversized drops preserve existing image dra
  for(const files of [[{name:'x.txt',type:'text/plain',size:1}],[dropImage(),{name:'x.pdf',type:'application/pdf',size:1}],Array.from({length:4},dropImage),[{...dropImage(),type:'image/svg+xml'}]]){
   const e=dragEvent(files);await f.documentEvents.drop(e);assert.equal(e.prevented,true);assert.equal(f.el('attachment-preview').children[0].textContent,'1枚');assert.equal(f.calls.length,0);
  }
- const mixed=dragEvent([dropImage()],{types:['Files','text/html']});await f.documentEvents.drop(mixed);assert.equal(f.el('attachment-preview').children[0].textContent,'1枚');
+ const mixed=dragEvent([dropImage()],{types:['Files','text/html','text/uri-list']});await f.documentEvents.drop(mixed);assert.equal(f.el('attachment-preview').children[0].textContent,'2枚');assert.equal(f.calls.length,0);
 });
 test('simultaneous drops serialize; stop and provider changes discard late conversion',async()=>{
  const f=fixture(undefined,undefined,new Map(),{deferImages:true});await f.keys();const first=f.documentEvents.drop(dragEvent([dropImage()]));await tick();assert.equal(f.pendingImages.length,1);await f.documentEvents.drop(dragEvent([dropImage()]));assert.equal(f.pendingImages.length,1);

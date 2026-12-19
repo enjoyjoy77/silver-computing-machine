@@ -191,3 +191,9 @@ chats without a stored provider still open as OpenAI. 50 api/auth tests pass.
 
 After history loads, no old chat is selected: the page opens on the new-chat screen.
 「新しい会話」, the brand link and clearing history all reset the provider to Gemini.
+
+## Drops from browsers/apps attach directly (2026-12-19)
+
+A drop that carries image files is attached even when it also carries text/html or
+text/uri-list (as drags out of a browser or app do). Without any file, the page asks to
+save the image first; links are still never fetched. Non-image files are still refused.

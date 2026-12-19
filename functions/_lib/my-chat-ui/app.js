@@ -411,8 +411,10 @@
   document.addEventListener('dragleave',e=>{e.preventDefault();dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)resetDrop();});
   document.addEventListener('drop',async e=>{e.preventDefault();e.stopPropagation();resetDrop();if(!canDrop()){status('今はドロップできません。ログイン状態や処理中の操作を確認してください。');return;}
     const dt=e.dataTransfer,items=Array.from(dt?.items||[]),types=Array.from(dt?.types||[]);
-    if(items.some(i=>i.kind!=='file')||types.some(t=>['text/html','text/uri-list','text/plain'].includes(t))){status('リンクやWebページではなく、端末内の画像ファイルをドロップしてください。');return;}
-    const files=Array.from(dt?.files||[]);if(!files.length){status('端末内の画像ファイルをドロップしてください。');return;}await attachFiles(files,true);
+    // Dragging an image out of a browser or app also carries a link/HTML; use the image file itself and ignore the rest.
+    const files=Array.from(dt?.files||[]);
+    if(!files.length){status(items.some(i=>i.kind!=='file')||types.some(t=>['text/html','text/uri-list','text/plain'].includes(t))?'この画像はファイルとして受け取れませんでした。いったん保存してからドロップしてください。':'端末内の画像ファイルをドロップしてください。');return;}
+    await attachFiles(files,true);
   });
   document.addEventListener('dragend',resetDrop);window.addEventListener('blur',resetDrop);
 
