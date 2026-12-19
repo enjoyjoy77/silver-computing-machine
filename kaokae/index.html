@@ -329,8 +329,16 @@ const OWNEYES = makeToggle("eyes", "kaokae_eyes", "目: 自分の目(まばた�
 // 手: 顔の前の手(頬を触る指など)を、AIの顔の上に出す。手さがしのぶん重いので最初は切っておく
 const HANDS = makeToggle("hand", "kaokae_hand", "手: 顔の前に出す", "手: 出さない(軽い)", false, on => { if (on) loadHands(); });
 const HIGE = makeToggle("hige", "kaokae_hige", "ヒゲ: 消す", "ヒゲ: そのまま", true);
-// 遊び: 黒目を消して白目だけにする(本人の希望 12-19)。最初は切っておく
-const SHIROME = makeToggle("shirome", "kaokae_shirome", "白目: する", "白目: しない", false);
+// 遊び: 目を白目にする/赤く光らせる/光らせて目からビーム(本人の希望 12-19)。最初は切っておく
+// 押すたびに なし→白目→光る→光る+ビーム→なし
+const EYEFX = (() => {
+  const b = document.getElementById("shirome"), names = ["目の光: なし", "目の光: 白目", "目の光: 光る", "目の光: 光る+ビーム"];
+  const st = { mode: Math.min(3, Math.max(0, parseInt(localStorage.getItem("kaokae_eyefx") || "0", 10) || 0)) };
+  const show = () => { b.textContent = names[st.mode]; };
+  show();
+  b.onclick = () => { st.mode = (st.mode + 1) % 4; localStorage.setItem("kaokae_eyefx", String(st.mode)); show(); };
+  return st;
+})();
 // 唇の外まわり・目のまわり(MediaPipeの点の番号)
 const LIPS = [61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185];
 const EYE_L = [33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246];
@@ -432,18 +440,51 @@ function lipMask(lm, w, h, M) {
 }
 // ---- 白目 ----
 // まぶたの輪郭(EYE_L/EYE_R)の内側を白く塗る。ふちは1.5画素ぼかし、ふちの近くは少し暗く(まぶたの影)
-function whiteEye(idx, lm, w, h, M, d) {
+// glow: 目からビームを出すときの光る目(真ん中は白っぽく熱く、ふちは赤。目のまわりにも赤い光がにじむ)
+const GLOW_R = 14;
+function whiteEye(idx, lm, w, h, M, d, glow) {
   const P = idx.map(k => { const px = lm[k].x * w, py = lm[k].y * h; return [M.a * px - M.b * py + M.tx, M.b * px + M.a * py + M.ty]; });
   let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const [u, v] of P) { x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
-  for (let y = Math.max(0, Math.floor(y0 - 2)); y <= Math.min(SIZE - 1, Math.ceil(y1 + 2)); y++)
-    for (let x = Math.max(0, Math.floor(x0 - 2)); x <= Math.min(SIZE - 1, Math.ceil(x1 + 2)); x++) {
-      const dist = polyDist(P, x, y);
+  const pad = glow ? GLOW_R : 2;
+  for (let y = Math.max(0, Math.floor(y0 - pad)); y <= Math.min(SIZE - 1, Math.ceil(y1 + pad)); y++)
+    for (let x = Math.max(0, Math.floor(x0 - pad)); x <= Math.min(SIZE - 1, Math.ceil(x1 + pad)); x++) {
+      const dist = polyDist(P, x, y), i = (y * SIZE + x) * 4;
       const t = Math.min(Math.max((0.5 - dist) / 1.5, 0), 1);
+      if (glow) {
+        const c = Math.min(Math.max(-dist / 3, 0), 1);  // 0=ふち(赤) 1=真ん中(白っぽい)
+        const col = [255, 50 + 190 * c, 25 + 185 * c];
+        for (let k = 0; k < 3; k++) d[i + k] = d[i + k] * (1 - t) + col[k] * t;
+        if (dist > 0) {  // まわりへ赤い光をたす
+          const a = 0.9 * Math.exp(-dist / 5);
+          d[i] += 255 * a; d[i + 1] += 60 * a; d[i + 2] += 30 * a;
+        }
+        continue;
+      }
       if (t <= 0) continue;
-      const v = 240 - 40 * Math.max(0, 1 - (-dist) / 3), i = (y * SIZE + x) * 4;
+      const v = 240 - 40 * Math.max(0, 1 - (-dist) / 3);
       for (let c = 0; c < 3; c++) d[i + c] = d[i + c] * (1 - t) + v * t;
     }
+}
+// ビーム: 両目から、鼻の向き(目の真ん中→鼻)へ画面の端まで。顔を横に向けるとビームも横へ振れる(横の動きを3倍に)
+function drawBeams(five, ox, ctx) {
+  const [L, R, N] = five, mx = (L[0] + R[0]) / 2, my = (L[1] + R[1]) / 2;
+  const ew = Math.hypot(R[0] - L[0], R[1] - L[1]);
+  let dx = (N[0] - mx) * 3, dy = N[1] - my; const n = Math.hypot(dx, dy) || 1; dx /= n; dy /= n;
+  const far = (ctx.canvas.width + ctx.canvas.height) * 2;
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round";
+  for (const E of [L, R]) {
+    const x = E[0] + ox, y = E[1], x2 = x + dx * far, y2 = y + dy * far;
+    for (const [wd, col] of [[ew * 0.45, "rgba(255,30,10,0.25)"], [ew * 0.22, "rgba(255,80,30,0.55)"], [ew * 0.07, "rgba(255,240,220,0.95)"]]) {
+      ctx.strokeStyle = col; ctx.lineWidth = wd;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    const g = ctx.createRadialGradient(x, y, 0, x, y, ew * 0.5);  // 目の所のまぶしい光
+    g.addColorStop(0, "rgba(255,240,220,0.9)"); g.addColorStop(0.4, "rgba(255,60,20,0.5)"); g.addColorStop(1, "rgba(255,0,0,0)");
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, ew * 0.5, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
 }
 const HIGE_Y0 = Math.floor(SIZE * 0.68), HIGE_R = 4;
 const HCH = [0, 1, 2, 3].map(() => new Float32Array(SIZE * SIZE));  // R・G・B・明るさ
@@ -500,7 +541,7 @@ function whitenFace(d) {
     for (let c = 0; c < 3; c++) d[i * 4 + c] += m * WHITE * (255 - d[i * 4 + c]);
   }
 }
-window.__hige = { erase: eraseBeard, whiten: whitenFace, whiteEye, EYE_L, d: resImg.data, LIPW, LIPG, SKIN, MASK };  // 試験用(数字で確かめる)
+window.__hige = { erase: eraseBeard, whiten: whitenFace, whiteEye, drawBeams, EYE_L, d: resImg.data, LIPW, LIPG, SKIN, MASK };  // 試験用(数字で確かめる)
 
 // 手の骨の線(太さは手の大きさに合わせる)と手のひらの中を、元の映像に戻す。手は本物なので色はさわらない
 function mixHands(hands, w, h, M, d) {
@@ -576,7 +617,7 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
   if (HIGE.on) eraseBeard(d);
   if (BODYSKIN) whitenFace(d);
   if (lm && OWNEYES.on) { mixArea(EYE_L, 1.2, 1.9, lm, w, h, M, d, sh); mixArea(EYE_R, 1.2, 1.9, lm, w, h, M, d, sh); }
-  if (lm && SHIROME.on) { whiteEye(EYE_L, lm, w, h, M, d); whiteEye(EYE_R, lm, w, h, M, d); }
+  if (lm && EYEFX.mode) { const g = EYEFX.mode >= 2; whiteEye(EYE_L, lm, w, h, M, d, g); whiteEye(EYE_R, lm, w, h, M, d, g); }
   if (hands && hands.length) mixHands(hands, w, h, M, d);
   rctx.putImageData(resImg, 0, 0);
   // 元の場所へ戻す(逆の変換)
@@ -585,6 +626,7 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
   octx.setTransform(ia, ib, -ib, ia, itx + ox, ity);
   octx.drawImage(res, 0, 0);
   octx.setTransform(1, 0, 0, 1, 0, 0);
+  if (EYEFX.mode === 3) drawBeams(five, ox, octx);
   return ms;
 }
 
