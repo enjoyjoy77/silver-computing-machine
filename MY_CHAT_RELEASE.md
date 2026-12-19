@@ -186,3 +186,8 @@ page can say "キーの形を読み取れません" (present but unreadable) ins
 
 A new chat now starts on Gemini (provider default and the first option in the picker). Old
 chats without a stored provider still open as OpenAI. 50 api/auth tests pass.
+
+## Open on a new Gemini chat (2026-12-19)
+
+After history loads, no old chat is selected: the page opens on the new-chat screen.
+「新しい会話」, the brand link and clearing history all reset the provider to Gemini.

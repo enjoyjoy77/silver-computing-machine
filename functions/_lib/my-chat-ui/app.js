@@ -111,11 +111,11 @@
     if(historyLoaded||historyLoading||!sessionReady())return;const epoch=sessionEpoch,revision=historyGeneration,aborter=new AbortController();historyRequests.add(aborter);historyLoading=true;update();
     try{
       const data=await getHistoryStore().load({guard:()=>historyCurrent(epoch,revision),signal:aborter.signal});
-      if(!historyCurrent(epoch,revision))return;chats=data.chats;sequence=Math.max(sequence,...chats.map(c=>c.id));active=chats[0]?.id||null;historyBaseline={revision:data.revision,legacyFingerprint:data.legacyFingerprint};historyLoaded=true;historyBlocked=data.conflict;
+      if(!historyCurrent(epoch,revision))return;chats=data.chats;sequence=Math.max(sequence,...chats.map(c=>c.id));active=null;provider='gemini';historyBaseline={revision:data.revision,legacyFingerprint:data.legacyFingerprint};historyLoaded=true;historyBlocked=data.conflict;
       render();historyStatus(data.conflict?historyError({code:'LEGACY_CHANGED'}):chats.length?'保存済み':'');
     }catch(error){
       if(!historyCurrent(epoch,revision))return;historyBlocked=true;historyBlockReason=error.code||'UNAVAILABLE';historyLoaded=true;
-      try{chats=getHistoryStore().readLegacy();sequence=Math.max(sequence,...chats.map(c=>c.id));active=chats[0]?.id||null;render();}catch{}
+      try{chats=getHistoryStore().readLegacy();sequence=Math.max(sequence,...chats.map(c=>c.id));active=null;provider='gemini';render();}catch{}
       historyStatus(historyError(error)+' 移行前の履歴を読み取れた場合は表示のみ行います。');
     }finally{historyRequests.delete(aborter);if(epoch===sessionEpoch&&revision===historyGeneration){historyLoading=false;update();}}
   }
@@ -303,7 +303,7 @@
   $('#composer').onsubmit = e => { e.preventDefault(); if (!recorder && !pending) operation(() => send($('#prompt').value.trim())); };
   $('#prompt').oninput = ()=>{noticeDismissed=false;update();};
   $('#prompt').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!$('#send').disabled) $('#composer').requestSubmit(); } };
-  $('#new').onclick = () => { if (busy || recorder || pending) return; synth?.cancel(); active = null; clearAttachment();$('#prompt').value = ''; render(); closeMenu(); };
+  $('#new').onclick = () => { if (busy || recorder || pending) return; synth?.cancel(); active = null; provider='gemini'; clearAttachment();$('#prompt').value = ''; render(); closeMenu(); };
   $('.brand').onclick = e => { e.preventDefault(); $('#new').click(); };
   $('#menu').onclick = () => { document.body.classList.toggle('menu-open'); $('#menu').setAttribute('aria-expanded', document.body.classList.contains('menu-open')); };
   $('#veil').onclick = closeMenu;
@@ -324,7 +324,7 @@
     stop();cancelHistoryRequests();const epoch=sessionEpoch,revision=historyGeneration,aborter=new AbortController();historyRequests.add(aborter);historyClearing=true;update();
     try{
       const next=await getHistoryStore().clear(historyBaseline,{guard:()=>historyCurrent(epoch,revision),signal:aborter.signal});
-      if(!historyCurrent(epoch,revision))return;historyBaseline={revision:next.revision,legacyFingerprint:next.legacyFingerprint};clearAttachment();chats=[];active=null;lastAnswer='';historyVersion++;historyDirty=false;historyLoaded=true;historyBlocked=!next.legacyRemoved;$('#prompt').value='';render();
+      if(!historyCurrent(epoch,revision))return;historyBaseline={revision:next.revision,legacyFingerprint:next.legacyFingerprint};clearAttachment();chats=[];active=null;provider='gemini';lastAnswer='';historyVersion++;historyDirty=false;historyLoaded=true;historyBlocked=!next.legacyRemoved;$('#prompt').value='';render();
       historyStatus(next.legacyRemoved?'このブラウザーの履歴を削除しました。':'新しい保存先の履歴は削除しましたが、移行前バックアップを消去できませんでした。再読み込みしても自動復元しません。ブラウザーの保存設定を確認してください。');
     }catch(error){if(historyCurrent(epoch,revision))historyStatus(historyError(error));}
     finally{historyRequests.delete(aborter);if(epoch===sessionEpoch&&revision===historyGeneration){historyClearing=false;update();}}
