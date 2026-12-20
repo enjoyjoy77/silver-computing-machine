@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>いろ線</title>
+<style>
+  :root{
+    --bg:#f5f5f7; --fg:#1d1d1f; --sub:#6e6e73; --card:#fff;
+    --accent:#155bd0; --line:rgba(0,0,0,.08); --shadow:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.05);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#000; --fg:#f5f5f7; --sub:#98989d; --card:#1c1c1e;
+      --accent:#4d94ff; --line:rgba(255,255,255,.1); --shadow:none; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0; padding:32px 24px 64px; background:var(--bg); color:var(--fg);
+    font-family:-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  .wrap{max-width:1000px; margin:0 auto}
+  header{display:flex; align-items:baseline; justify-content:space-between; margin-bottom:24px}
+  h1{font-size:28px; font-weight:700; letter-spacing:-.02em; margin:0}
+  .rev{font-size:12px; color:var(--sub)}
+  .card{background:var(--card); border-radius:16px; padding:24px; box-shadow:var(--shadow); margin-bottom:24px}
+  .dz{border:2px dashed var(--line); border-radius:16px; padding:40px 20px; text-align:center; cursor:pointer; transition:.2s}
+  .dz:hover, .dz.hot{border-color:var(--accent); background:rgba(21,91,208,.04)}
+  .dz .big{font-size:16px; font-weight:600}
+  #editor{display:none}
+  .row{display:flex; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:14px}
+  .label{width:88px; flex:none; font-size:14px; font-weight:600}
+  .seg{display:flex; gap:8px; flex-wrap:wrap}
+  .seg button, .btn{font:inherit; font-size:14px; padding:8px 16px; border-radius:10px; cursor:pointer;
+    border:1px solid var(--line); background:transparent; color:var(--fg)}
+  .seg button.on, .btn.main{background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600}
+  input[type=range]{flex:1 1 200px; min-width:160px; accent-color:var(--accent)}
+  .val{width:56px; flex:none; font-size:13px; color:var(--sub); text-align:right; font-variant-numeric:tabular-nums}
+  #viewWrap{width:100%; text-align:center; line-height:0; margin-bottom:16px}
+  canvas{max-width:100%; max-height:75vh; border-radius:8px; background:#888}
+  .btns{display:flex; gap:8px; flex-wrap:wrap}
+  #msg{font-size:14px; color:#d70015; margin-top:12px; min-height:1em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>いろ線</h1><span class="rev">rev1</span></header>
+
+  <div class="card">
+    <div class="dz" id="dz"><div class="big">絵をここに落とす(押して選ぶのでもOK)</div></div>
+    <input type="file" id="file" accept="image/*" hidden>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card" id="editor">
+    <div id="viewWrap"><canvas id="view"></canvas></div>
+    <div class="row"><span class="label">色</span>
+      <div class="seg" id="colors">
+        <button data-c="red" class="on">赤</button>
+        <button data-c="orange">だいだい</button>
+        <button data-c="blue">青</button>
+        <button data-c="purple">むらさき</button>
+      </div>
+    </div>
+    <div class="row"><span class="label">暗さ</span><input type="range" id="dark" min="0" max="100" value="50"><span class="val" id="darkV"></span></div>
+    <div class="row"><span class="label">ぼかし</span><input type="range" id="blur" min="0" max="100" value="40"><span class="val" id="blurV"></span></div>
+    <div class="row"><span class="label">強さ</span><input type="range" id="amt" min="0" max="100" value="100"><span class="val" id="amtV"></span></div>
+    <div class="btns">
+      <button class="btn" id="hold">押している間だけ元の絵</button>
+      <button class="btn" id="reset">最初の設定にもどす</button>
+      <button class="btn main" id="savePng">PNGで保存</button>
+      <button class="btn main" id="saveJpg">JPGで保存</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+// 色ごとの「レベル補正」: 各色(赤緑青)の黒点と、かかり方(大きいほどその色が消えやすい)
+const COLORS = {
+  red:    {lo:[40,190,210], g:[1.0,2.6,3.0]},
+  orange: {lo:[30,150,210], g:[0.9,1.8,3.0]},
+  blue:   {lo:[230,150,30], g:[3.2,2.0,0.9]},
+  purple: {lo:[70,200,80],  g:[1.1,3.0,1.2]},
+};
+const DEF = {color:'red', dark:50, blur:40, amt:100};
+let st = {...DEF};
+let src = null, srcData = null, glowCache = null, glowKey = '', baseName = 'image';
+const $ = id => document.getElementById(id);
+const view = $('view'), vctx = view.getContext('2d');
+
+function showMsg(t){ $('msg').textContent = t || ''; }
+
+// ---- 読み込み ----
+$('dz').onclick = () => $('file').click();
+$('file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value=''; };
+['dragenter','dragover'].forEach(ev => $('dz').addEventListener(ev, e => { e.preventDefault(); $('dz').classList.add('hot'); }));
+['dragleave','drop'].forEach(ev => $('dz').addEventListener(ev, e => { e.preventDefault(); $('dz').classList.remove('hot'); }));
+$('dz').addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+document.addEventListener('dragover', e => e.preventDefault());
+document.addEventListener('drop', e => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) load(f); });
+
+function load(f){
+  showMsg('');
+  if (!f.type.startsWith('image/')) { showMsg('画像ではないファイルです。PNGやJPGの絵を選んでください。'); return; }
+  baseName = f.name.replace(/\.[^.]+$/, '') || 'image';
+  const url = URL.createObjectURL(f);
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = img.naturalWidth; c.height = img.naturalHeight;
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0);
+    try { srcData = x.getImageData(0, 0, c.width, c.height); }
+    catch(err){ showMsg('この画像は読み取れませんでした。いったんPCに保存してから入れ直してください。'); return; }
+    src = c; glowKey = '';
+    view.width = c.width; view.height = c.height;
+    $('editor').style.display = 'block';
+    URL.revokeObjectURL(url);
+    render();
+  };
+  img.onerror = () => showMsg('この画像は開けませんでした(形式が対応していない可能性があります)。PNGかJPGで試してください。');
+  img.src = url;
+}
+
+// ---- 処理 ----
+// 1) レベル補正で赤黒く
+function levels(d, color, dark){
+  const P = COLORS[color], out = new Uint8ClampedArray(d.length);
+  const add = (dark - 50) * 1.6; // 暗さ: 黒点を全体に上下させる
+  const lut = [0,1,2].map(ch => {
+    const t = new Uint8ClampedArray(256);
+    const lo = Math.max(0, Math.min(250, P.lo[ch] + add));
+    for (let v = 0; v < 256; v++){
+      const n = Math.max(0, (v - lo) / (255 - lo));
+      t[v] = Math.round(Math.pow(n, P.g[ch]) * 255);
+    }
+    return t;
+  });
+  for (let i = 0; i < d.length; i += 4){
+    out[i] = lut[0][d[i]]; out[i+1] = lut[1][d[i+1]]; out[i+2] = lut[2][d[i+2]]; out[i+3] = 255;
+  }
+  return out;
+}
+// 2) ぼかし(箱ぼかしを3回=ほぼガウスぼかし。ブラウザの違いに左右されないよう自前)
+function boxPass(a, b, w, h, r, horiz){
+  const len = horiz ? w : h, lines = horiz ? h : w, step = horiz ? 4 : w * 4, inv = 1 / (2*r + 1);
+  for (let L = 0; L < lines; L++){
+    const base = horiz ? L * w * 4 : L * 4;
+    for (let ch = 0; ch < 3; ch++){
+      let s = 0;
+      for (let k = -r; k <= r; k++){ const j = Math.min(len-1, Math.max(0, k)); s += a[base + j*step + ch]; }
+      for (let i = 0; i < len; i++){
+        b[base + i*step + ch] = s * inv;
+        const add = Math.min(len-1, i + r + 1), sub = Math.max(0, i - r);
+        s += a[base + add*step + ch] - a[base + sub*step + ch];
+      }
+    }
+  }
+}
+function blur(d, w, h, r){
+  if (r < 1) return d;
+  let a = d, b = new Uint8ClampedArray(d.length);
+  for (let n = 0; n < 3; n++){ boxPass(a, b, w, h, r, true); boxPass(b, a, w, h, r, false); }
+  return a;
+}
+
+function getGlow(){
+  const w = src.width, h = src.height;
+  const r = Math.round(Math.min(w, h) * st.blur / 100 * 0.03); // 最大で短い辺の3%
+  const key = [st.color, st.dark, r].join('/');
+  if (key !== glowKey){ glowCache = blur(levels(srcData.data, st.color, st.dark), w, h, r); glowKey = key; }
+  return glowCache;
+}
+
+let pending = 0;
+function render(){
+  if (!src) return;
+  clearTimeout(pending);
+  pending = setTimeout(() => {
+    try {
+      const d = srcData.data, g = getGlow(), k = st.amt / 100;
+      const o = vctx.createImageData(src.width, src.height), od = o.data;
+      for (let i = 0; i < d.length; i += 4){
+        for (let ch = 0; ch < 3; ch++){
+          const a = d[i+ch], s = 255 - (255 - a) * (255 - g[i+ch]) / 255; // スクリーン
+          od[i+ch] = a + (s - a) * k;
+        }
+        od[i+3] = d[i+3];
+      }
+      vctx.putImageData(o, 0, 0);
+    } catch(err){ showMsg('処理の途中で失敗しました。画像が大きすぎる可能性があります。小さくしてから試してください。'); }
+  }, 30);
+}
+
+// ---- 操作 ----
+function syncUI(){
+  document.querySelectorAll('#colors button').forEach(b => b.classList.toggle('on', b.dataset.c === st.color));
+  for (const k of ['dark','blur','amt']){ $(k).value = st[k]; $(k+'V').textContent = st[k]; }
+}
+document.querySelectorAll('#colors button').forEach(b => b.onclick = () => { st.color = b.dataset.c; syncUI(); render(); });
+for (const k of ['dark','blur','amt']) $(k).oninput = e => { st[k] = +e.target.value; syncUI(); render(); };
+$('reset').onclick = () => { st = {...DEF}; syncUI(); render(); };
+const showOrig = () => { if (src){ vctx.putImageData(srcData, 0, 0); } };
+$('hold').addEventListener('pointerdown', showOrig);
+['pointerup','pointerleave','pointercancel'].forEach(ev => $('hold').addEventListener(ev, render));
+
+function save(type){
+  if (!src) return;
+  let c = view;
+  if (type === 'image/jpeg'){
+    c = document.createElement('canvas'); c.width = view.width; c.height = view.height;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0,0,c.width,c.height); x.drawImage(view,0,0);
+  }
+  c.toBlob(b => {
+    if (!b){ showMsg('保存に失敗しました。もう一度押してください。'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = baseName + '_いろ線.' + (type === 'image/png' ? 'png' : 'jpg');
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }, type, 0.95);
+}
+$('savePng').onclick = () => save('image/png');
+$('saveJpg').onclick = () => save('image/jpeg');
+syncUI();
+</script>
+</body>
+</html>
