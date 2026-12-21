@@ -23,7 +23,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="rev">rev5</div>
+<div id="rev">rev6</div>
 <div id="pip"><video id="v" playsinline muted></video><canvas id="dots"></canvas></div>
 <div id="start"><button id="go">はじめる</button><div id="msg"></div></div>
 <div id="tools">
@@ -184,7 +184,7 @@ function addTongue(parent, y, z, sx = 0.45, sz = 0.55){
 }
 
 // ---------- パペット生成 ----------
-function createPuppetState(buildFn, restX){
+function createPuppetState(buildFn, restX, jawUp = 0.68, jawDn = 0.42){
   const root = new THREE.Group(); scene.add(root);
   const body = new THREE.Group(); root.add(body);
   const HINGE_Y = 0.05, HINGE_Z = -0.35;
@@ -198,11 +198,11 @@ function createPuppetState(buildFn, restX){
 
   return {
     root, body, upper, lower, armL, armR,
-    restX,
+    restX, jawUp, jawDn, idxLeft: true,
     q0: null, sizeRef: null, lastHandAt: -1e9, calibT: 0,
     qCur: new THREE.Quaternion(), prevQ: new THREE.Quaternion(),
     pos: new THREE.Vector3(restX, 0, 0), vel: new THREE.Vector3(),
-    jaw: 0, openLo: 0.42, openHi: 0.95,
+    jaw: 0, openLo: 0.5, openHi: 0.8,
     armLA: 0, armLV: 0, armRA: 0, armRV: 0,
     fingerL: 0, fingerR: 0,
     idxLo: 0.45, idxHi: 0.7, pnkLo: 0.35, pnkHi: 0.55
@@ -259,7 +259,7 @@ const cow = createPuppetState(({body, upper, lower, armL, armR, O}) => {
     mesh(CYL, COW_GRAY,  a, [s*0.44, 0, 0], [0.245, 0.16, 0.245], [0, 0, Math.PI/2]);
     mesh(SPH, COW_BLACK, a, [s*0.64, 0, 0], [0.28, 0.26, 0.25]);
   }
-}, -1.55);
+}, -1.55, 1.0, 0.6);
 
 // 2. カエルのパペット
 const frog = createPuppetState(({body, upper, lower, armL, armR, O}) => {
@@ -389,13 +389,13 @@ function parseHand(L, W){
   const idxR = toV(W[8]).distanceTo(a) / palm;
   const pnkR = toV(W[20]).distanceTo(b) / palm;
 
-  // 画面上の左右(鏡映しなので 1 - x)で、人差し指が画面の左側かを判定
-  const idxIsLeft = (1 - L[5].x) < (1 - L[17].x);
+  // 画面上で人差し指の付け根が小指の付け根より左にあるか(鏡映しなので符号反転)。0付近=重なって判定できない
+  const idxDx = L[17].x - L[5].x;
 
   const cx = 1 - (L[0].x + L[9].x)/2;
   const cy = (L[0].y + L[9].y)/2;
   const size = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y);
-  return {q, open, cx, cy, size, idxR, pnkR, idxIsLeft};
+  return {q, open, cx, cy, size, idxR, pnkR, idxDx};
 }
 
 function readHands(now){
@@ -429,7 +429,7 @@ $("front").onclick = () => {
 // テスト用フック
 if (location.hash === "#test"){
   window.__setHand = h => {
-    hands = h ? [{...h, idxR: h.fingerL ?? 0.5, pnkR: h.fingerR ?? 0.5, idxIsLeft: true, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(h.e || [0,0,0])))}] : [];
+    hands = h ? [{...h, idxR: h.fingerL ?? 0.5, pnkR: h.fingerR ?? 0.5, idxDx: -0.1, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(h.e || [0,0,0])))}] : [];
   };
 }
 
@@ -455,8 +455,8 @@ function updatePuppet(p, hand, dt, t, phase){
     if (p.calibT < 0.6){ p.calibT += dt; p.q0.slerp(hand.q, 1 - Math.exp(-dt*12)); p.sizeRef += (hand.size - p.sizeRef) * (1 - Math.exp(-dt*12)); }
     else p.sizeRef += (hand.size - p.sizeRef) * (1 - Math.exp(-dt*0.15));
     tq = limitTilt(hand.q.clone().multiply(p.q0.clone().invert()));
-    p.openLo = Math.min(p.openLo + dt*0.02, hand.open);
-    p.openHi = Math.max(p.openHi - dt*0.02, hand.open, p.openLo + 0.28);
+    p.openLo = Math.min(p.openLo + dt*0.08, hand.open);
+    p.openHi = Math.max(p.openHi - dt*0.08, hand.open, p.openLo + 0.2);
     tOpen = THREE.MathUtils.clamp((hand.open - p.openLo) / (p.openHi - p.openLo), 0, 1);
 
     const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov/2)) * cam.position.z;
@@ -467,12 +467,14 @@ function updatePuppet(p, hand, dt, t, phase){
       THREE.MathUtils.clamp((hand.size / p.sizeRef - 1) * 2.2, -1.2, 1.2)
     );
     // 指の曲げ伸ばしは、その人が実際に動かした幅いっぱいを 0〜1 に広げる(パペットの形では指は少ししか動かないため)
-    p.idxLo = Math.min(p.idxLo + dt*0.02, hand.idxR); p.idxHi = Math.max(p.idxHi - dt*0.02, hand.idxR, p.idxLo + 0.12);
-    p.pnkLo = Math.min(p.pnkLo + dt*0.02, hand.pnkR); p.pnkHi = Math.max(p.pnkHi - dt*0.02, hand.pnkR, p.pnkLo + 0.12);
+    p.idxLo = Math.min(p.idxLo + dt*0.08, hand.idxR); p.idxHi = Math.max(p.idxHi - dt*0.08, hand.idxR, p.idxLo + 0.12);
+    p.pnkLo = Math.min(p.pnkLo + dt*0.08, hand.pnkR); p.pnkHi = Math.max(p.pnkHi - dt*0.08, hand.pnkR, p.pnkLo + 0.12);
     const ie = THREE.MathUtils.clamp((hand.idxR - p.idxLo) / (p.idxHi - p.idxLo), 0, 1);
     const pe = THREE.MathUtils.clamp((hand.pnkR - p.pnkLo) / (p.pnkHi - p.pnkLo), 0, 1);
-    tFL = hand.idxIsLeft ? ie : pe;
-    tFR = hand.idxIsLeft ? pe : ie;
+    // はっきり左右に分かれて見えたときだけ向きを決め直す(重なっている間は前の判定を使う)
+    if (Math.abs(hand.idxDx) > 0.04) p.idxLeft = hand.idxDx < 0;
+    tFL = p.idxLeft ? ie : pe;
+    tFR = p.idxLeft ? pe : ie;
   }
 
   const before = p.pos.clone();
@@ -488,8 +490,9 @@ function updatePuppet(p, hand, dt, t, phase){
   p.root.quaternion.copy(p.qCur);
 
   // パクパク（上あご・下あご）
-  p.upper.rotation.x = -p.jaw * 0.68;
-  p.lower.rotation.x =  p.jaw * 0.42;
+  const jv = Math.pow(p.jaw, 0.7);   // 少し開けただけでも見た目は早めに開く
+  p.upper.rotation.x = -jv * p.jawUp;
+  p.lower.rotation.x =  jv * p.jawDn;
   p.body.scale.set(1 + p.jaw*0.035, 1 - p.jaw*0.025, 1);
 
   // 腕の動き = 指の曲げ伸ばし + 体の動きによるばね揺れ
