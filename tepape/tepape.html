@@ -22,7 +22,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="rev">rev1</div>
+<div id="rev">rev2</div>
 <div id="pip"><video id="v" playsinline muted></video><canvas id="dots"></canvas></div>
 <div id="start"><button id="go">はじめる</button><div id="msg"></div></div>
 <div id="tools"><button id="front">正面</button><button id="pipBtn">カメラ</button></div>
@@ -56,26 +56,61 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMa
 floor.rotation.x = -Math.PI/2; floor.position.y = -2.2; floor.receiveShadow = true;
 scene.add(floor);
 
-// ぬいぐるみの布っぽい質感(ざらつきは法線を少し揺らす小さなノイズ)
-function fuzzTex(){
-  const s = 128, cv = document.createElement("canvas"); cv.width = cv.height = s;
-  const g = cv.getContext("2d"), im = g.createImageData(s, s);
-  for (let i = 0; i < s*s; i++){ const n = 128 + (Math.random()-0.5)*60; im.data.set([n, n, 255, 255], i*4); }
-  g.putImageData(im, 0, 0);
-  const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6);
-  return t;
+// ---------- もふもふ(毛足) ----------
+// 同じ形を少しずつ外側へずらした薄い層を何枚も重ね、各層で「毛の点」以外を抜く(シェル方式)。
+// 外の層ほど毛が細く・明るく、先は少し下に垂れる。
+const PHONE = matchMedia("(pointer:coarse)").matches;
+const SHELLS = PHONE ? 12 : 22;
+const noiseTex = (() => {
+  const n = 256, d = new Uint8Array(n*n*4);
+  for (let i = 0; i < n*n; i++){ const v = Math.pow(Math.random(), 0.7)*255; d[i*4] = v; d[i*4+1] = Math.random()*255; d[i*4+3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
+})();
+const furCache = new Map();
+function furMats(color){
+  if (furCache.has(color)) return furCache.get(color);
+  const list = [];
+  for (let i = 1; i <= SHELLS; i++){
+    const h = i / SHELLS;
+    const m = new THREE.MeshStandardMaterial({color, roughness:1, metalness:0});
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, {uH:{value:h}, uLen:{value:0.075}, uNoise:{value:noiseTex}, uDen:{value:70}});
+      sh.vertexShader = "uniform float uH; uniform float uLen; varying vec2 vFurUv;\n" + sh.vertexShader
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFurUv = uv;")
+        .replace("#include <project_vertex>", `
+          vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+          vec3 nV = normalize(normalMatrix * objectNormal);
+          mvPosition.xyz += nV * uLen * uH;
+          mvPosition.xyz += (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz * uLen * 0.45 * uH * uH;
+          gl_Position = projectionMatrix * mvPosition;`);
+      sh.fragmentShader = "uniform float uH; uniform sampler2D uNoise; uniform float uDen; varying vec2 vFurUv;\n" + sh.fragmentShader
+        .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+          vec2 fuv = vFurUv * vec2(uDen * 2.0, uDen);
+          vec4 nz = texture2D(uNoise, fuv / 256.0 * 4.0);
+          vec2 cell = fract(fuv * 4.0) - 0.5;
+          float strand = nz.r * (1.0 - length(cell) * 1.4);
+          if (strand < uH * 0.95) discard;`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          diffuseColor.rgb *= mix(0.62, 1.08, uH) * (0.92 + 0.16 * nz.g);`);
+    };
+    list.push(m);
+  }
+  furCache.set(color, list); return list;
 }
-const fz = fuzzTex();
-const mat = (c, r=1) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:0, normalMap:fz, normalScale:new THREE.Vector2(0.35,0.35)});
-const BLUE = mat(0x6fb3e6), WHITE = mat(0xf3efe6), PINK = mat(0xe58aa0, 0.8);
-const TOOTH = new THREE.MeshStandardMaterial({color:0xffffff, roughness:0.6});
-const BLACK = new THREE.MeshStandardMaterial({color:0x1a1a22, roughness:0.3});
-const MOUTH = new THREE.MeshStandardMaterial({color:0x8a2b3c, roughness:1, side:THREE.DoubleSide});
+const mat = (c) => { const m = new THREE.MeshPhysicalMaterial({color:new THREE.Color(c).multiplyScalar(0.6), roughness:1, metalness:0, sheen:1, sheenRoughness:0.6, sheenColor:new THREE.Color(c)}); m.userData.fur = c; return m; };
+const BLUE = mat(0x86bde6), WHITE = mat(0xf6f1e8);
+const TOOTH = new THREE.MeshPhysicalMaterial({color:0xfbf8f2, roughness:1, sheen:1, sheenColor:new THREE.Color(0xffffff)});
+const BLACK = new THREE.MeshPhysicalMaterial({color:0x101016, roughness:0.08, clearcoat:1, clearcoatRoughness:0.05});
+const SHINE = new THREE.MeshBasicMaterial({color:0xffffff});
+const MOUTH = new THREE.MeshPhysicalMaterial({color:0x7a2436, roughness:1, sheen:1, sheenColor:new THREE.Color(0xb04a60), side:THREE.DoubleSide});
 
 function mesh(geo, m, parent, pos=[0,0,0], scl=[1,1,1], rot=[0,0,0]){
   const o = new THREE.Mesh(geo, m);
   o.position.set(...pos); o.scale.set(...scl); o.rotation.set(...rot);
-  o.castShadow = true; parent.add(o); return o;
+  o.castShadow = true; parent.add(o);
+  if (m.userData.fur) for (const fm of furMats(m.userData.fur)){ const sh = new THREE.Mesh(geo, fm); o.add(sh); }
+  return o;
 }
 const SPH = new THREE.SphereGeometry(1, 40, 28);
 const HALF_UP = new THREE.SphereGeometry(1, 40, 20, 0, Math.PI*2, 0, Math.PI/2);
@@ -93,31 +128,31 @@ const O = (y, z) => [0, y - HINGE_Y, z - HINGE_Z]; // ヒンジ基準の座標
 // 上あご(頭)
 mesh(HALF_UP, BLUE, upper, O(-0.05, 0), [1.15, 1.15, 1.25]);
 mesh(new THREE.CircleGeometry(1, 40), MOUTH, upper, O(-0.05, 0), [1.13, 1.23, 1], [Math.PI/2, 0, 0]);
-mesh(CONE, BLUE, upper, O(1.25, -0.35), [0.32, 0.6, 0.14], [-0.35, 0, 0]);          // 背びれ
+mesh(SPH, BLUE, upper, O(1.05, -0.45), [0.13, 0.42, 0.36], [-0.5, 0, 0]);          // 背びれ
 for (const s of [-1, 1]){                                                            // 目
-  mesh(SPH, BLACK, upper, [s*0.5, O(0.45,0)[1], O(0,0.88)[2]], [0.11, 0.13, 0.08]);
-  mesh(SPH, PINK,  upper, [s*0.5, O(0.45,0)[1], O(0,0.84)[2]], [0.16, 0.18, 0.08]);
+  mesh(SPH, BLACK, upper, [s*0.47, O(0.42,0)[1], O(0,1.0)[2]], [0.13, 0.14, 0.09]);
+  mesh(SPH, SHINE, upper, [s*0.47 + 0.04, O(0.47,0)[1], O(0,1.085)[2]], [0.032, 0.032, 0.012]);
 }
 // 下あご(胴)
 mesh(HALF_DN, BLUE, lower, O(-0.05, 0), [1.1, 1.25, 1.17]);
-mesh(SPH, WHITE, lower, O(-0.45, 0.55), [0.82, 0.8, 0.72]);                           // 白いおなか
+mesh(SPH, WHITE, lower, O(-0.78, 0.48), [0.86, 0.58, 0.78]);                           // 白いおなか
 mesh(new THREE.CircleGeometry(1, 40), MOUTH, lower, O(-0.06, 0), [1.13, 1.23, 1], [-Math.PI/2, 0, 0]);
 // 歯(上下)
 for (let i = 0; i < 9; i++){
   const a = -1.1 + i*(2.2/8), x = Math.sin(a)*1.12, z = Math.cos(a)*1.21;
-  mesh(CONE, TOOTH, upper, [x, O(-0.13,0)[1], O(0,z)[2]], [0.06, 0.16, 0.05], [Math.PI, 0, 0]);
+  mesh(CONE, TOOTH, upper, [x, O(-0.14,0)[1], O(0,z+0.04)[2]], [0.07, 0.17, 0.05], [Math.PI, 0, 0]);
   if (i % 2 === 0) mesh(CONE, TOOTH, lower, [x*0.95, O(0.02,0)[1], O(0,z*0.93)[2]], [0.05, 0.12, 0.05]);
 }
 // むなびれ(腕)としっぽ・あし
 const finL = new THREE.Group(), finR = new THREE.Group();
 finL.position.set(-1.05, -0.55, 0.1); finR.position.set(1.05, -0.55, 0.1);
 body.add(finL, finR);
-mesh(CONE, BLUE, finL, [-0.28, -0.1, 0], [0.22, 0.6, 0.1], [0, 0, 1.0]);
-mesh(CONE, BLUE, finR, [ 0.28, -0.1, 0], [0.22, 0.6, 0.1], [0, 0, -1.0]);
+mesh(SPH, BLUE, finL, [-0.25, -0.12, 0], [0.42, 0.17, 0.26], [0, 0, 0.55]);
+mesh(SPH, BLUE, finR, [ 0.25, -0.12, 0], [0.42, 0.17, 0.26], [0, 0, -0.55]);
 const tail = new THREE.Group(); tail.position.set(0, -0.9, -1.05); body.add(tail);
 mesh(SPH, BLUE, tail, [0, 0, -0.25], [0.35, 0.3, 0.45]);
-mesh(CONE, BLUE, tail, [0, 0.25, -0.65], [0.25, 0.6, 0.08], [-0.6, Math.PI/2, 0]);
-mesh(CONE, BLUE, tail, [0, -0.15, -0.6], [0.2, 0.45, 0.08], [-2.4, Math.PI/2, 0]);
+mesh(SPH, BLUE, tail, [0, 0.28, -0.7], [0.1, 0.42, 0.22], [-0.7, 0, 0]);
+mesh(SPH, BLUE, tail, [0, -0.12, -0.62], [0.09, 0.3, 0.17], [0.8, 0, 0]);
 for (const s of [-1, 1]) mesh(SPH, BLUE, body, [s*0.45, -1.3, 0.25], [0.28, 0.2, 0.32]);
 root.position.set(0, 0, 0);
 
