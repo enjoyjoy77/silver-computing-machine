@@ -14,49 +14,90 @@
 </style>
 </head>
 <body>
-<div class="rev">rev2</div>
+<div class="rev">rev3</div>
 <div class="wrap">
   <h1>高音おさえ</h1>
-  <a id="bm" href="#">🔉 高音おさえ</a>
+  <a id="bm" href="#">🔉 キンキンおさえ</a>
   <button id="cp" type="button">スマホ用にコピー</button>
 </div>
 <script>
-// ブックマークに入れて使う本体。YouTubeのページで押すと、高い音を下げる/元に戻すを切り替える。
+// ブックマークに入れて使う本体。YouTubeのページで押すと、右下に「キンキンおさえ」のつまみが出る
+// (もう一度押すと隠れる。効き目はそのまま)。声きりだしの聞く画面と同じ8段(rev3)。
+// しくみ: 音を低い側と高い側に分け、高い側だけ「大きくなった瞬間に下げる」+強い段は一番高い音を常に少し下げる
 var code = function () {
-  var w = window, S = w.__takaoto;
-  function toast(t) {
-    var d = document.createElement('div');
-    d.textContent = t;
-    d.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
-      'background:rgba(0,0,0,.8);color:#fff;font:bold 18px sans-serif;padding:10px 22px;border-radius:10px;pointer-events:none';
-    document.documentElement.appendChild(d);
-    setTimeout(function () { d.remove(); }, 1500);
+  var w = window, S = w.__takaoto, doc = document;
+  // [分ける高さHz, しきい値dB, 比率, 常に下げるdB, それより上を下げる高さHz]
+  // しきい値は声きりだし(ffmpeg)の -36/-42/-48/-54/-60/-66/-72 と同じ効き方になるよう試し音で合わせた値
+  var STEPS = [null, [3000, -19, 4, 0, 4500], [3000, -25, 8, 0, 4500], [3000, -31, 20, 0, 4500],
+    [2500, -36, 20, -4, 4500], [2000, -41, 20, -8, 4500], [1800, -47, 20, -12, 4000], [1500, -52, 20, -18, 3500]];
+  var NAMES = ['切', '弱', '中', '強', 'とても強', '最強', '超最強', '限界'];
+  function make(ctx, input, output) {  // 1本の音に部品をつなぐ。あとで段を変えられるよう部品を返す
+    function bq(t) { var f = ctx.createBiquadFilter(); f.type = t; f.Q.value = -3.0103; return f; }  // Qはデシベル。-3.01でなだらか
+    var P = { l1: bq('lowpass'), l2: bq('lowpass'), h1: bq('highpass'), h2: bq('highpass'),
+      lc: ctx.createDynamicsCompressor(), hc: ctx.createDynamicsCompressor(), fix: ctx.createGain(),
+      sh: ctx.createBiquadFilter(), sum: ctx.createGain() };
+    P.lc.threshold.value = 0; P.lc.ratio.value = 1;  // 何もしない。高い側と同じ遅れをそろえるため
+    P.hc.knee.value = 2; P.hc.attack.value = 0.002; P.hc.release.value = 0.12;
+    P.sh.type = 'highshelf';
+    input.connect(P.l1); P.l1.connect(P.l2); P.l2.connect(P.lc); P.lc.connect(P.sum);
+    input.connect(P.h1); P.h1.connect(P.h2); P.h2.connect(P.hc); P.hc.connect(P.fix); P.fix.connect(P.sh); P.sh.connect(P.sum);
+    P.sum.connect(output);
+    return P;
+  }
+  function level(P, k) {
+    var s = STEPS[k] || [3000, 0, 1, 0, 4500];
+    [P.l1, P.l2, P.h1, P.h2].forEach(function (f) { f.frequency.value = s[0]; });
+    P.hc.threshold.value = s[1]; P.hc.ratio.value = s[2];
+    P.fix.gain.value = Math.pow(10, 0.6 * s[1] * (1 - 1 / s[2]) / 20);  // 圧縮器が勝手に足す持ち上げを打ち消す
+    P.sh.frequency.value = s[4]; P.sh.gain.value = s[3];
   }
   if (!S) {
     var C = w.AudioContext || w.webkitAudioContext;
-    S = w.__takaoto = { ctx: new C(), on: false, done: new WeakSet(), filters: [] };
+    S = w.__takaoto = { ctx: new C(), done: new WeakSet(), parts: [], k: 0, make: make, level: level, STEPS: STEPS };
+    try { S.k = Math.min(7, Math.max(0, parseInt(localStorage.getItem('takaoto_k'), 10) || 0)); } catch (e) { }
   }
   S.ctx.resume();
-  var list = document.querySelectorAll('video,audio');
-  for (var i = 0; i < list.length; i++) {
-    var v = list[i];
-    if (S.done.has(v)) continue;
-    try {
-      var src = S.ctx.createMediaElementSource(v);
-      var f = S.ctx.createBiquadFilter();
-      f.type = 'highshelf';
-      f.frequency.value = 4500;
-      f.gain.value = 0;
-      src.connect(f);
-      f.connect(S.ctx.destination);
-      S.done.add(v);
-      S.filters.push(f);
-    } catch (e) { }
+  function hook() {  // まだつないでいない動画をつなぐ(YouTubeは途中で動画が入れ替わることがある)
+    var list = doc.querySelectorAll('video,audio');
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (S.done.has(v)) continue;
+      try {
+        var P = make(S.ctx, S.ctx.createMediaElementSource(v), S.ctx.destination);
+        level(P, S.k); S.done.add(v); S.parts.push(P);
+      } catch (e) { }
+    }
   }
-  if (!S.filters.length) { toast('このページでは使えません(動画が見つかりません)'); return; }
-  S.on = !S.on;
-  for (var j = 0; j < S.filters.length; j++) S.filters[j].gain.value = S.on ? -8 : 0;
-  toast(S.on ? '高音おさえ ON' : '高音おさえ OFF');
+  hook();
+  if (!S.parts.length) {
+    var t = doc.createElement('div');
+    t.textContent = 'このページでは使えません(動画が見つかりません)';
+    t.style.cssText = 'position:fixed;top:20px;left:50%;transform:translateX(-50%);z-index:2147483647;' +
+      'background:rgba(0,0,0,.8);color:#fff;font:bold 18px sans-serif;padding:10px 22px;border-radius:10px;pointer-events:none';
+    doc.documentElement.appendChild(t);
+    setTimeout(function () { t.remove(); }, 2000);
+    return;
+  }
+  if (S.box && S.box.isConnected) { S.box.style.display = S.box.style.display === 'none' ? '' : 'none'; return; }
+  var box = S.box = doc.createElement('div');
+  box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:rgba(20,20,20,.88);color:#fff;' +
+    'font:bold 15px sans-serif;padding:12px 14px;border-radius:12px;display:flex;align-items:center;gap:10px;box-shadow:0 2px 10px rgba(0,0,0,.4)';
+  var lab = doc.createElement('span'); lab.textContent = 'キンキンおさえ';
+  var r = doc.createElement('input'); r.type = 'range'; r.min = '0'; r.max = '7'; r.step = '1'; r.value = String(S.k);
+  r.style.cssText = 'width:150px;accent-color:#d2553c';
+  var val = doc.createElement('b'); val.style.cssText = 'min-width:4.5em'; val.textContent = NAMES[S.k];
+  var x = doc.createElement('button'); x.textContent = '×';
+  x.style.cssText = 'background:none;border:0;color:#aaa;font:bold 18px sans-serif;cursor:pointer;padding:0 2px';
+  r.oninput = function () {
+    S.k = parseInt(r.value, 10); val.textContent = NAMES[S.k];
+    hook(); S.ctx.resume();
+    for (var i = 0; i < S.parts.length; i++) level(S.parts[i], S.k);
+    try { localStorage.setItem('takaoto_k', String(S.k)); } catch (e) { }
+  };
+  x.onclick = function () { box.style.display = 'none'; };
+  ['keydown', 'keyup', 'keypress'].forEach(function (n) { box.addEventListener(n, function (e) { e.stopPropagation(); }); });
+  box.appendChild(lab); box.appendChild(r); box.appendChild(val); box.appendChild(x);
+  doc.documentElement.appendChild(box);
 };
 document.getElementById('bm').href = 'javascript:' + encodeURIComponent('(' + code.toString() + ')();void 0');
 document.getElementById('bm').addEventListener('click', function (e) { e.preventDefault(); });
