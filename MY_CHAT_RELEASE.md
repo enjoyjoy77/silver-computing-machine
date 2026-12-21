@@ -197,3 +197,11 @@ After history loads, no old chat is selected: the page opens on the new-chat scr
 A drop that carries image files is attached even when it also carries text/html or
 text/uri-list (as drags out of a browser or app do). Without any file, the page asks to
 save the image first; links are still never fetched. Non-image files are still refused.
+
+## Revert repaired + Glimmer on the home PC (2026-12-21)
+
+- The 2026-12-20 toolbox sync (update_share.ps1 mirrors `ツールボックス\画像加工\画像工房\functions_src` onto `share/functions`) overwrote the 12-19 My Chat work, because those edits were made in `share/functions` only. The six My Chat files were restored from 62625d7 in BOTH places. **Edit `functions_src` (or copy back to it) whenever My Chat changes**, or the next sync reverts it again.
+- New provider `glimmer` (グリマー（自宅PC）): the browser calls the home PC's Ollama directly at `https://desktop-7tj3p21.tail196248.ts.net/api/chat` (Tailscale serve -> 127.0.0.1:11434), model `hf.co/Kujirachan/Muse-Glimmer-1.5-30B-CHiPS-Abliterated-GGUF:UD-IQ2_XXS`, `stream:false`, `num_ctx` 32768. No key, no cost, no Cloudflare Function involved. Chat only (text attachments are inlined; images, web, image generation and voice are refused/disabled). Timeout 15 minutes. Leaked `<|...|>` tags are stripped.
+- CSP `connect-src` now also allows `https://*.ts.net`. History accepts provider `glimmer`.
+- PC side: user env `OLLAMA_ORIGINS=https://silver-computing-machine-7ql.pages.dev` (Ollama must be restarted to read it), and `tailscale serve --bg 11434` (needs Serve/HTTPS enabled once in the Tailscale admin). Works only while the PC is awake and the phone's Tailscale is on.
+- 50 api/auth tests pass. UI/history suites need `tests/my-chat-storage-deps` installed (not run).

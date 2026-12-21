@@ -12,7 +12,7 @@
     const text=(value,max)=>{if(typeof value!=='string'||value.length>max)throw fail('FORMAT');return value.replace(/(?:\bsk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{35})/g,'[API key removed]');};
     return {version:1,chats:raw.chats.map(c=>{
       if(!Number.isSafeInteger(c.id)||c.id<1||ids.has(c.id)||!Array.isArray(c.messages))throw fail('FORMAT');ids.add(c.id);
-      if(c.provider!==undefined&&!['openai','gemini'].includes(c.provider))throw fail('FORMAT');
+      if(c.provider!==undefined&&!['openai','gemini','glimmer'].includes(c.provider))throw fail('FORMAT');
       return {...(c.provider?{provider:c.provider}:{}),id:c.id,title:text(c.title,100),messages:c.messages.map(m=>{
         if(++count>2000)throw fail('LIMIT');if(!['user','assistant'].includes(m.role))throw fail('FORMAT');const out={role:m.role,content:text(m.content,100000)};
         if(m.image!==undefined){if(typeof m.image!=='string'||m.image.length>15000022||!/^data:image\/png;base64,iVBORw0KGgo[A-Za-z0-9+/]*={0,2}$/.test(m.image))throw fail('FORMAT');out.image=m.image;}
