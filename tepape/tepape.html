@@ -22,7 +22,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
-<div id="rev">rev2</div>
+<div id="rev">rev3</div>
 <div id="pip"><video id="v" playsinline muted></video><canvas id="dots"></canvas></div>
 <div id="start"><button id="go">はじめる</button><div id="msg"></div></div>
 <div id="tools"><button id="front">正面</button><button id="pipBtn">カメラ</button></div>
@@ -236,13 +236,20 @@ function readHand(now){
 }
 
 // ---------- 手 → サメ ----------
+// 傾きの上限(これ以上は倒れない)。手を大きくひねっても横倒しにならない
+const MAX_TILT = 0.85;
+function limitTilt(q){
+  const ang = 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+  return ang <= MAX_TILT ? q : new THREE.Quaternion().slerp(q, MAX_TILT / ang);
+}
 let q0 = null;                       // 「正面」のときの手の向き
+let lastHandAt = -1e9, calibT = 0;    // 手が入ってから0.6秒かけて「正面」と「ふつうの近さ」を決める
 const qShark = new THREE.Quaternion();
 const pos = new THREE.Vector3(), vel = new THREE.Vector3();
 let jaw = 0, openLo = 0.45, openHi = 1.0, sizeRef = null;
 let tailA = 0, tailV = 0, finA = 0, finV = 0;
 const prevQ = new THREE.Quaternion();
-$("front").onclick = () => { if (hand){ q0 = hand.q.clone(); sizeRef = hand.size; } };
+$("front").onclick = () => { if (hand){ q0 = hand.q.clone(); sizeRef = hand.size; calibT = 0.6; } };
 
 if (location.hash === "#test") window.__setHand = h => { hand = h && {...h, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(h.e || [0,0,0])))}; };
 const clock = new THREE.Clock();
@@ -254,14 +261,18 @@ function frame(){
 
   let target = new THREE.Vector3(0, Math.sin(t*1.6)*0.08, 0), tq = new THREE.Quaternion(), tOpen = 0;
   if (hand){
-    if (!q0){ q0 = hand.q.clone(); sizeRef = hand.size; }
-    tq = hand.q.clone().multiply(q0.clone().invert());
+    // 手が見えなくなって0.6秒以上たってから戻ったら、基準を取り直す
+    if (!q0 || now - lastHandAt > 600){ q0 = hand.q.clone(); sizeRef = hand.size; calibT = 0; }
+    lastHandAt = now;
+    if (calibT < 0.6){ calibT += dt; q0.slerp(hand.q, 1 - Math.exp(-dt*12)); sizeRef += (hand.size - sizeRef) * (1 - Math.exp(-dt*12)); }
+    else sizeRef += (hand.size - sizeRef) * (1 - Math.exp(-dt*0.15));   // ふつうの近さはゆっくり追いかける
+    tq = limitTilt(hand.q.clone().multiply(q0.clone().invert()));
     // 口の開き具合は、その人の手の「閉じた」「開いた」の幅に少しずつ合わせる
     openLo = Math.min(openLo + dt*0.02, hand.open); openHi = Math.max(openHi - dt*0.02, hand.open, openLo + 0.3);
     tOpen = THREE.MathUtils.clamp((hand.open - openLo) / (openHi - openLo), 0, 1);
     const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov/2)) * cam.position.z;
     const halfW = halfH * cam.aspect;
-    target.set((hand.cx - 0.5)*2*halfW*0.9, -(hand.cy - 0.5)*2*halfH*0.9 + 0.3, THREE.MathUtils.clamp((hand.size/sizeRef - 1)*3, -2, 2.5));
+    target.set((hand.cx - 0.5)*2*halfW*0.9, -(hand.cy - 0.5)*2*halfH*0.9 + 0.3, THREE.MathUtils.clamp((hand.size/sizeRef - 1)*2.2, -1.2, 1.2));
   }
   const before = pos.clone();
   pos.lerp(target, k);
