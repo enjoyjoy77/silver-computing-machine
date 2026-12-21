@@ -14,6 +14,9 @@
   #rec.on { background: #c22; color: #fff; }
   #player button, #albumNav button { font-size: 16px; padding: 8px 14px; margin: 4px; }
   #pno { display: inline-block; min-width: 4em; }
+  body.kagami { background: #000; }
+  body.kagami > * { display: none !important; }
+  body.kagami > #out { display: block !important; position: fixed; inset: 0; width: 100vw; height: 100vh; max-height: none; object-fit: contain; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
 </head>
@@ -40,7 +43,7 @@
   <button id="prev">◀ 前</button><span id="pno"></span><button id="next">次 ▶</button>
 </div>
 <div id="bar" hidden>
-  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><button id="exp">🎬 書き出す</button><br>
+  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><button id="exp">🎬 書き出す</button><button id="kagami">🪞 うちの鏡</button><br>
   <button id="skin"></button>
   <button id="mouth"></button>
   <button id="eyes"></button>
@@ -75,6 +78,7 @@ window.__log = [];
 const LOCKED = true;
 const LS_KEY = "boardgames_pw";
 let modelBytes = null;  // 合言葉でほどいたAIのファイル
+let PW = null;  // ほどけた合言葉(うちの鏡の写真もこれでほどく)
 // 顔をえらぶ(本人「3枚で作ったやつ、スマホでも選べるように。試してみたい」2026-12-07)。
 // AIは最初に読み込むので、切り替えたらページを読み込み直す。選んだ方を覚えておく
 const FACES = [
@@ -105,7 +109,7 @@ async function unlockModel() {
   const buf = await (await fetch(FACES[FACE].file + ".bin")).arrayBuffer();
   let pw = null;
   try { pw = localStorage.getItem(LS_KEY); } catch (e) {}
-  if (pw) { try { modelBytes = await decryptModel(pw, buf); return; } catch (e) {} }
+  if (pw) { try { modelBytes = await decryptModel(pw, buf); PW = pw; return; } catch (e) {} }
   const gate = document.getElementById("gate"), $pw = document.getElementById("pw"), $err = document.getElementById("err");
   gate.hidden = false;
   say("合言葉を入れてください");
@@ -115,6 +119,7 @@ async function unlockModel() {
       $err.textContent = "確認しています…";
       try {
         modelBytes = await decryptModel($pw.value, buf);
+        PW = $pw.value;
         try { localStorage.setItem(LS_KEY, $pw.value); } catch (e) {}
         gate.hidden = true;
         done();
@@ -634,7 +639,7 @@ async function swapFace(src, five, ox, lm, w, h, hands) {
 }
 
 // ---- 動かす ----
-let camName = "-", MIRROR = false;
+let camName = "-", MIRROR = false, CAM_SELF = false;  // CAM_SELF=前カメラで自分を映している(うちの鏡で鏡うつしにする)
 let srcMode = "cam", fileURL = null;  // "cam"=カメラ / "file"=選んだ動画 / "photo"=選んだ写真(アルバム)
 let photoImg = null;  // アルバムで今見ている写真(読みこみ済み)
 let exporting = false;  // 動画の書き出し中(いつもの処理は休む)
@@ -693,12 +698,56 @@ async function frame(src, w, h) {
   fps = 0.9 * fps + 0.1 * 1000 / Math.max(now - tLast, 1);
   tLast = now;
   say(`${SOLO ? "" : "左: 元 / 右: 顔かえ ・ "}${fps.toFixed(0)} コマ/秒 ・ 顔さがし ${findMs.toFixed(0)}ms ・ ${HANDS.on ? `手さがし ${handFinder ? handMs.toFixed(0) + "ms" : "読みこみ中"} ・ ` : ""}AI ${aiMs.toFixed(0)}ms (${backend}・${gpuCheck}) ・ 顔 ${found.faceLandmarks.length} ・ カメラ: ${camName} ・ 変化 ${((window.__diff || 0) * 255).toFixed(1)}(写真で約11) ・ ${liveDiff}`);
-  if (view.width !== out.width || view.height !== out.height) { view.width = out.width; view.height = out.height; }
+  if (!(KAGAMI.on && !exporting) && (view.width !== out.width || view.height !== out.height)) { view.width = out.width; view.height = out.height; }
   // 自撮りは鏡うつしで描く(CSSで反転すると、写真・録画が見た目と逆になるため)
-  if (MIRROR) { vctx.setTransform(-1, 0, 0, 1, view.width, 0); vctx.drawImage(out, 0, 0); vctx.setTransform(1, 0, 0, 1, 0, 0); }
+  if (KAGAMI.on && !exporting) drawKagami();
+  else if (MIRROR) { vctx.setTransform(-1, 0, 0, 1, view.width, 0); vctx.drawImage(out, 0, 0); vctx.setTransform(1, 0, 0, 1, 0, 0); }
   else vctx.drawImage(out, 0, 0);
   window.__frame = { w, h, fives, diff: window.__diff };
   return { fives, findMs, aiMs };
+}
+
+// ---- うちの鏡(2026-12-21 本人「自分の家の鏡をそのまま再現して、その画面に出す」) ----
+// 洗面台の写真(鏡がまっすぐの四角になるよう直したもの)を画面いっぱいに出し、鏡の四角に顔を変えた映像をはめる。
+// 前カメラなら鏡うつし。ボタンは全部かくし、画面が暗くならないようにする。画面をタップで元にもどる
+const KAGAMI = { on: false, img: null, rect: [235, 215, 458, 847], lock: null };  // rect は kagami.jpg(1080x1440)の中の鏡
+async function kagamiLoad() {
+  if (KAGAMI.img) return true;
+  try {
+    let url = "kagami.jpg";
+    if (LOCKED) {
+      const buf = await (await fetch("kagami.bin")).arrayBuffer();
+      url = URL.createObjectURL(new Blob([await decryptModel(PW, buf)], { type: "image/jpeg" }));
+    }
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    KAGAMI.img = img;
+    return true;
+  } catch (e) { window.__log.push("鏡: " + e); return false; }
+}
+async function kagamiWake() { try { KAGAMI.lock = await navigator.wakeLock.request("screen"); } catch (e) {} }
+document.addEventListener("visibilitychange", () => { if (KAGAMI.on && document.visibilityState === "visible") kagamiWake(); });
+async function kagamiSet(on) {
+  if (on && !(await kagamiLoad())) { say("鏡の写真を読みこめませんでした。"); return; }
+  KAGAMI.on = on;
+  document.body.classList.toggle("kagami", on);
+  if (on) kagamiWake();
+  else if (KAGAMI.lock) { KAGAMI.lock.release().catch(() => {}); KAGAMI.lock = null; }
+}
+document.getElementById("kagami").onclick = () => kagamiSet(true);
+view.addEventListener("click", () => { if (KAGAMI.on) kagamiSet(false); });
+function drawKagami() {
+  const im = KAGAMI.img, [rx, ry, rw, rh] = KAGAMI.rect;
+  if (view.width !== im.naturalWidth || view.height !== im.naturalHeight) { view.width = im.naturalWidth; view.height = im.naturalHeight; }
+  vctx.drawImage(im, 0, 0);
+  // 顔を変えた側の映像を、鏡の四角いっぱいに(はみ出す分は切る)
+  const sx = SOLO ? 0 : out.width / 2, sw = SOLO ? out.width : out.width / 2, sh = out.height;
+  const k = Math.max(rw / sw, rh / sh), cw = rw / k, ch = rh / k;
+  vctx.save();
+  if (CAM_SELF) { vctx.translate(2 * rx + rw, 0); vctx.scale(-1, 1); }
+  vctx.drawImage(out, sx + (sw - cw) / 2, (sh - ch) / 2, cw, ch, rx, ry, rw, rh);
+  vctx.restore();
 }
 
 // ---- 外カメラ・写真・録画(2026-12-04 本人の希望) ----
@@ -831,7 +880,8 @@ async function main() {
     if (video.srcObject) camName = video.srcObject.getVideoTracks()[0].label || "?";
     srcMode = "cam";
     out.width = video.videoWidth * (SOLO ? 1 : 2); out.height = video.videoHeight;
-    MIRROR = SOLO && !params.get("video") && facing === "user";
+    CAM_SELF = !params.get("video") && facing === "user";
+    MIRROR = SOLO && CAM_SELF;
     flipBtn.textContent = facing === "user" ? "外カメラへ" : "前カメラへ";
     player.hidden = true;
     closeAlbum();
@@ -857,7 +907,7 @@ async function main() {
     srcMode = "file"; camName = "動画: " + file.name;
     const [, w, h] = frameSource(video);
     out.width = w * (SOLO ? 1 : 2); out.height = h;
-    MIRROR = false;
+    MIRROR = CAM_SELF = false;
     flipBtn.textContent = "📷 カメラにもどす";
     player.hidden = false; ppBtn.textContent = "⏸ 一時停止";
     closeAlbum();
@@ -898,7 +948,7 @@ async function main() {
     if (fileURL) { video.pause(); video.removeAttribute("src"); video.load(); URL.revokeObjectURL(fileURL); fileURL = null; }
     closeAlbum();
     photos = files;
-    srcMode = "photo"; MIRROR = false;
+    srcMode = "photo"; MIRROR = CAM_SELF = false;
     if (!(await showPhoto(0))) return false;
     flipBtn.textContent = "📷 カメラにもどす";
     player.hidden = true; albumNav.hidden = photos.length < 2;
