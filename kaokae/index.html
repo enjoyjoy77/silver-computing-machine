@@ -43,7 +43,7 @@
   <button id="prev">◀ 前</button><span id="pno"></span><button id="next">次 ▶</button>
 </div>
 <div id="bar" hidden>
-  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><button id="exp">🎬 書き出す</button><button id="kagami">🪞 うちの鏡</button><br>
+  <button id="flip">外カメラへ</button><button id="pick">🎞 動画を選ぶ</button><button id="album">🖼 写真を選ぶ</button><button id="shot">📷 撮る</button><button id="rec">⏺ 録画</button><button id="exp">🎬 書き出す</button><button id="kagami">🪞 うちの鏡</button><button id="kbg"></button><button id="kbgpick">🖼 鏡の背景を選ぶ</button><input id="kbgfile" type="file" accept="image/*" hidden><br>
   <button id="skin"></button>
   <button id="mouth"></button>
   <button id="eyes"></button>
@@ -57,7 +57,7 @@
 <video id="cam" playsinline muted hidden></video>
 <video id="xv" playsinline muted hidden></video>
 <script type="module">
-import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { FaceLandmarker, HandLandmarker, ImageSegmenter, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
 const SIZE = 256;
 // 学習のときの顔の並べ方(GPENのテンプレート)。左目・右目・鼻・口の左・口の右(画面上の左右)
@@ -700,7 +700,7 @@ async function frame(src, w, h) {
   say(`${SOLO ? "" : "左: 元 / 右: 顔かえ ・ "}${fps.toFixed(0)} コマ/秒 ・ 顔さがし ${findMs.toFixed(0)}ms ・ ${HANDS.on ? `手さがし ${handFinder ? handMs.toFixed(0) + "ms" : "読みこみ中"} ・ ` : ""}AI ${aiMs.toFixed(0)}ms (${backend}・${gpuCheck}) ・ 顔 ${found.faceLandmarks.length} ・ カメラ: ${camName} ・ 変化 ${((window.__diff || 0) * 255).toFixed(1)}(写真で約11) ・ ${liveDiff}`);
   if (!(KAGAMI.on && !exporting) && (view.width !== out.width || view.height !== out.height)) { view.width = out.width; view.height = out.height; }
   // 自撮りは鏡うつしで描く(CSSで反転すると、写真・録画が見た目と逆になるため)
-  if (KAGAMI.on && !exporting) drawKagami();
+  if (KAGAMI.on && !exporting) drawKagami(src, w, h);
   else if (MIRROR) { vctx.setTransform(-1, 0, 0, 1, view.width, 0); vctx.drawImage(out, 0, 0); vctx.setTransform(1, 0, 0, 1, 0, 0); }
   else vctx.drawImage(out, 0, 0);
   window.__frame = { w, h, fives, diff: window.__diff };
@@ -735,19 +735,151 @@ async function kagamiSet(on) {
   if (on) kagamiWake();
   else if (KAGAMI.lock) { KAGAMI.lock.release().catch(() => {}); KAGAMI.lock = null; }
 }
-document.getElementById("kagami").onclick = () => kagamiSet(true);
+// ジャイロ(12-21 本人「カメラを動かすと画面も動くように。ただはめ込んで額縁がついているだけで意味がない」)
+// スマホを傾けると、手前の洗面台は大きく、鏡の奥の背景は逆向きに動く(奥行きのある窓に見せる)。
+// 傾きの基準はゆっくり今の持ち方に寄っていくので、持ちかえても端で止まりっぱなしにならない
+const TILT = { on: false, gx: 0, gy: 0, bx: null, by: null, sx: 0, sy: 0 };
+function onTilt(e) {
+  if (e.gamma == null) return;
+  if (TILT.bx === null) { TILT.bx = e.gamma; TILT.by = e.beta; }
+  TILT.gx = e.gamma; TILT.gy = e.beta;
+}
+function tiltOn() {
+  if (TILT.on) return;
+  const add = () => { addEventListener("deviceorientation", onTilt); TILT.on = true; };
+  // iPhoneはボタンを押した瞬間に許可をもらう必要がある
+  if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission)
+    DeviceOrientationEvent.requestPermission().catch(() => {}).then(add);  // 断られても受け口だけは作る(届かないだけで害はない)
+  else add();
+}
+function tiltStep() {
+  if (TILT.bx === null) return;
+  TILT.bx += (TILT.gx - TILT.bx) * 0.015; TILT.by += (TILT.gy - TILT.by) * 0.015;
+  const c = v => Math.max(-1, Math.min(1, v));
+  TILT.sx += (c((TILT.gx - TILT.bx) / 20) - TILT.sx) * 0.3;
+  TILT.sy += (c((TILT.gy - TILT.by) / 20) - TILT.sy) * 0.3;
+}
+
+// 背景の入れかえ(12-21 本人「人物を透過して背景を別のやつに変えれるように」)
+// 0=カメラのまま / 1=家の鏡の奥(写真に写っていた風呂場) / 2=選んだ写真(このブラウザの中にだけ覚える)
+const KBG_NAMES = ["鏡の背景: カメラのまま", "鏡の背景: 家の鏡の奥", "鏡の背景: 選んだ写真"];
+const KBG = { mode: 0, photo: null, seg: null, segLoading: false };
+try { KBG.mode = +(localStorage.getItem("kaokae_kbgmode") || 0) || 0; } catch (e) {}
+const kbgBtn = document.getElementById("kbg"), kbgFile = document.getElementById("kbgfile");
+function kbgShow() { kbgBtn.textContent = KBG_NAMES[KBG.mode]; }
+function kbgSetMode(m) {
+  KBG.mode = m; kbgShow();
+  try { localStorage.setItem("kaokae_kbgmode", String(m)); } catch (e) {}
+  if (m) loadSeg();
+}
+(async () => {
+  let url = null;
+  try { url = localStorage.getItem("kaokae_kbg"); } catch (e) {}
+  if (url) { const img = new Image(); img.src = url; try { await img.decode(); KBG.photo = img; } catch (e) {} }
+  if (KBG.mode === 2 && !KBG.photo) KBG.mode = 0;
+  kbgShow();
+  if (KBG.mode) loadSeg();
+})();
+kbgBtn.onclick = () => {
+  const next = (KBG.mode + 1) % 3;
+  if (next === 2 && !KBG.photo) { kbgFile.click(); return; }
+  kbgSetMode(next);
+};
+document.getElementById("kbgpick").onclick = () => kbgFile.click();
+kbgFile.onchange = async () => {
+  const f = kbgFile.files[0];
+  kbgFile.value = "";
+  if (!f) return;
+  const url = URL.createObjectURL(f), img = new Image();
+  img.src = url;
+  try { await img.decode(); } catch (e) { URL.revokeObjectURL(url); say("この写真は読みこめませんでした。"); return; }
+  // 長い辺1600まで縮めて覚える(次に開いたときも同じ背景にするため)
+  const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+  URL.revokeObjectURL(url);
+  const data = c.toDataURL("image/jpeg", 0.85), small = new Image();
+  small.src = data; await small.decode();
+  KBG.photo = small;
+  try { localStorage.setItem("kaokae_kbg", data); } catch (e) {}
+  kbgSetMode(2);
+};
+async function loadSeg() {
+  if (KBG.seg || KBG.segLoading) return;
+  KBG.segLoading = true;
+  try {
+    const files = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    KBG.seg = await ImageSegmenter.createFromOptions(files, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
+        delegate: "GPU" },
+      runningMode: "VIDEO", outputConfidenceMasks: true, outputCategoryMask: false });
+  } catch (e) { window.__log.push("人の切り抜き: " + e); say("人の切り抜きを読みこめませんでした: " + e.message); }
+  KBG.segLoading = false;
+}
+// 人の形(元の絵を小さくして調べる。速さのため)
+const segIn = document.createElement("canvas"), segInCtx = segIn.getContext("2d", { willReadFrequently: true });
+const maskC = document.createElement("canvas"), maskCtx = maskC.getContext("2d");
+const personC = document.createElement("canvas"), personCtx = personC.getContext("2d");
+let maskImg = null;
+function personMask(src, w, h) {
+  const mw = 256, mh = Math.max(1, Math.round(h * mw / w));
+  if (segIn.width !== mw || segIn.height !== mh) { segIn.width = maskC.width = mw; segIn.height = maskC.height = mh; maskImg = maskCtx.createImageData(mw, mh); }
+  segInCtx.drawImage(src, 0, 0, mw, mh);
+  const res = KBG.seg.segmentForVideo(segIn, ts);
+  const m = res.confidenceMasks[0].getAsFloat32Array(), d = maskImg.data;
+  for (let i = 0, n = mw * mh; i < n; i++) {
+    const a = (m[i] - 0.25) * 2;
+    d[i * 4 + 3] = a <= 0 ? 0 : a >= 1 ? 255 : a * 255;
+  }
+  res.close();
+  maskCtx.putImageData(maskImg, 0, 0);
+  return mw / w;
+}
+
+document.getElementById("kagami").onclick = () => { tiltOn(); TILT.bx = null; TILT.sx = TILT.sy = 0; kagamiSet(true); };
 view.addEventListener("click", () => { if (KAGAMI.on) kagamiSet(false); });
-function drawKagami() {
-  const im = KAGAMI.img, [rx, ry, rw, rh] = KAGAMI.rect;
-  if (view.width !== im.naturalWidth || view.height !== im.naturalHeight) { view.width = im.naturalWidth; view.height = im.naturalHeight; }
+const KZ = 1.12, BZ = 1.3;  // 洗面台の写真の拡大(傾けたときの動きしろ)/ 背景の拡大
+function drawKagami(src, w, h) {
+  const im = KAGAMI.img, [rx, ry, rw, rh] = KAGAMI.rect, W = im.naturalWidth, H = im.naturalHeight;
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  tiltStep();
+  // 手前(洗面台): 傾けた向きと逆へずらす
+  const mx = (KZ - 1) / 2, ox = -TILT.sx * mx * W, oy = -TILT.sy * mx * H;
+  vctx.setTransform(KZ, 0, 0, KZ, W / 2 * (1 - KZ) + ox, H / 2 * (1 - KZ) + oy);
   vctx.drawImage(im, 0, 0);
-  // 顔を変えた側の映像を、鏡の四角いっぱいに(はみ出す分は切る)
-  const sx = SOLO ? 0 : out.width / 2, sw = SOLO ? out.width : out.width / 2, sh = out.height;
-  const k = Math.max(rw / sw, rh / sh), cw = rw / k, ch = rh / k;
+  // 顔を変えた側の映像のうち、鏡の四角に入る分(はみ出す分は切る)
+  const sx0 = SOLO ? 0 : out.width / 2, sw = SOLO ? out.width : out.width / 2, sh = out.height;
+  const k = Math.max(rw / sw, rh / sh), cw = rw / k, ch = rh / k, cx = sx0 + (sw - cw) / 2, cy = (sh - ch) / 2;
   vctx.save();
+  vctx.beginPath(); vctx.rect(rx, ry, rw, rh); vctx.clip();
+  const useBg = KBG.mode && KBG.seg && src;
+  if (useBg) {
+    // 奥(背景): 手前と逆向きに動く=鏡の奥にあるように見える
+    let bi = im, bsx = rx, bsy = ry, bsw = rw, bsh = rh;
+    if (KBG.mode === 2 && KBG.photo) {
+      bi = KBG.photo;
+      const pw = bi.naturalWidth, ph = bi.naturalHeight, s = Math.min(pw / rw, ph / rh);
+      bsw = rw * s; bsh = rh * s; bsx = (pw - bsw) / 2; bsy = (ph - bsh) / 2;
+    }
+    const dw = rw * BZ, dh = rh * BZ, mb = (BZ - 1) / 2;
+    vctx.drawImage(bi, bsx, bsy, bsw, bsh, rx - (dw - rw) / 2 + TILT.sx * mb * rw, ry - (dh - rh) / 2 + TILT.sy * mb * rh, dw, dh);
+    // 人だけ切り抜いて重ねる
+    const ms = personMask(src, w, h);
+    const pw = Math.round(rw), ph = Math.round(rh);
+    if (personC.width !== pw || personC.height !== ph) { personC.width = pw; personC.height = ph; }
+    personCtx.globalCompositeOperation = "copy";
+    personCtx.drawImage(out, cx, cy, cw, ch, 0, 0, pw, ph);
+    personCtx.globalCompositeOperation = "destination-in";
+    personCtx.drawImage(maskC, (cx - sx0) * ms, cy * ms, cw * ms, ch * ms, 0, 0, pw, ph);
+    personCtx.globalCompositeOperation = "source-over";
+  }
   if (CAM_SELF) { vctx.translate(2 * rx + rw, 0); vctx.scale(-1, 1); }
-  vctx.drawImage(out, sx + (sw - cw) / 2, (sh - ch) / 2, cw, ch, rx, ry, rw, rh);
+  if (useBg) vctx.drawImage(personC, rx, ry, rw, rh);
+  else vctx.drawImage(out, cx, cy, cw, ch, rx, ry, rw, rh);
   vctx.restore();
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 // ---- 外カメラ・写真・録画(2026-12-04 本人の希望) ----
