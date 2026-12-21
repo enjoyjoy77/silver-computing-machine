@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>てぱぺ - ウシとカエル</title>
+<style>
+  html,body{margin:0;height:100%;background:#f4f1ea;overflow:hidden;font-family:system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif;-webkit-user-select:none;user-select:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #rev{position:fixed;top:6px;right:10px;font-size:11px;color:#999;z-index:5}
+  #pip{position:fixed;left:12px;bottom:12px;width:28vw;max-width:220px;border-radius:12px;overflow:hidden;box-shadow:0 2px 10px #0003;display:none;z-index:4;background:#000}
+  #pip video,#pip canvas{display:block;width:100%;transform:scaleX(-1)}
+  #pip canvas{position:absolute;left:0;top:0;height:100%}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;z-index:6;background:#f4f1eacc}
+  #start button,#tools button{font:inherit;border:0;border-radius:999px;cursor:pointer}
+  #go{font-size:22px;padding:16px 40px;background:#4aa35a;color:#fff;box-shadow:0 3px 0 #31753d}
+  #go:disabled{opacity:.5}
+  #msg{color:#c0392b;font-size:15px;max-width:86vw;text-align:center;white-space:pre-wrap}
+  #tools{position:fixed;right:12px;bottom:12px;display:none;flex-wrap:wrap;justify-content:flex-end;gap:8px;z-index:4;max-width:65vw}
+  #tools button{padding:10px 15px;background:#fff;color:#333;box-shadow:0 1px 6px #0002;font-size:14px}
+  #tools button.on{background:#333;color:#fff}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="rev">rev3</div>
+<div id="pip"><video id="v" playsinline muted></video><canvas id="dots"></canvas></div>
+<div id="start"><button id="go">はじめる</button><div id="msg"></div></div>
+<div id="tools">
+  <button id="mCow">ウシ</button>
+  <button id="mFrog">カエル</button>
+  <button id="mBoth" class="on">ふたり</button>
+  <button id="front">正面</button>
+  <button id="pipBtn">カメラ</button>
+</div>
+
+<script type="module">
+import * as THREE from "./lib/three.module.min.js";
+
+const $ = id => document.getElementById(id);
+const msg = t => { $("msg").textContent = t; };
+
+// ---------- 3D ----------
+const renderer = new THREE.WebGLRenderer({canvas:$("c"), antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xf4f1ea);
+const cam = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+cam.position.set(0, 0.2, 8.2);
+cam.lookAt(0, 0, 0);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xd8cfc0, 1.65));
+const sun = new THREE.DirectionalLight(0xffffff, 1.55);
+sun.position.set(2.5, 5, 4.5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, {left:-5, right:5, top:5, bottom:-5});
+scene.add(sun);
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.ShadowMaterial({opacity:0.12}));
+floor.rotation.x = -Math.PI/2; floor.position.y = -2.4; floor.receiveShadow = true;
+scene.add(floor);
+
+// ---------- もふもふ(シェル方式) ----------
+const PHONE = matchMedia("(pointer:coarse)").matches;
+const SHELLS = PHONE ? 10 : 18;
+const noiseTex = (() => {
+  const n = 256, d = new Uint8Array(n*n*4);
+  for (let i = 0; i < n*n; i++){
+    const v = Math.pow(Math.random(), 0.7)*255;
+    d[i*4] = v; d[i*4+1] = Math.random()*255; d[i*4+3] = 255;
+  }
+  const t = new THREE.DataTexture(d, n, n);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = t.minFilter = THREE.NearestFilter;
+  t.needsUpdate = true;
+  return t;
+})();
+
+const furCache = new Map();
+function furMats(color, len = 0.068){
+  const key = `${color}_${len}`;
+  if (furCache.has(key)) return furCache.get(key);
+  const list = [];
+  for (let i = 1; i <= SHELLS; i++){
+    const h = i / SHELLS;
+    const m = new THREE.MeshStandardMaterial({color, roughness:1, metalness:0});
+    m.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, {uH:{value:h}, uLen:{value:len}, uNoise:{value:noiseTex}, uDen:{value:72}});
+      sh.vertexShader = "uniform float uH; uniform float uLen; varying vec2 vFurUv;\n" + sh.vertexShader
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFurUv = uv;")
+        .replace("#include <project_vertex>", `
+          vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+          vec3 nV = normalize(normalMatrix * objectNormal);
+          mvPosition.xyz += nV * uLen * uH;
+          mvPosition.xyz += (viewMatrix * vec4(0.0, -1.0, 0.0, 0.0)).xyz * uLen * 0.45 * uH * uH;
+          gl_Position = projectionMatrix * mvPosition;`);
+      sh.fragmentShader = "uniform float uH; uniform sampler2D uNoise; uniform float uDen; varying vec2 vFurUv;\n" + sh.fragmentShader
+        .replace("#include <clipping_planes_fragment>", `#include <clipping_planes_fragment>
+          vec2 fuv = vFurUv * vec2(uDen * 2.0, uDen);
+          vec4 nz = texture2D(uNoise, fuv / 256.0 * 4.0);
+          vec2 cell = fract(fuv * 4.0) - 0.5;
+          float strand = nz.r * (1.0 - length(cell) * 1.4);
+          if (strand < uH * 0.95) discard;`)
+        .replace("#include <color_fragment>", `#include <color_fragment>
+          diffuseColor.rgb *= mix(0.62, 1.08, uH) * (0.92 + 0.16 * nz.g);`);
+    };
+    list.push(m);
+  }
+  furCache.set(key, list);
+  return list;
+}
+
+const furMat = (c, len = 0.068) => {
+  const m = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(c).multiplyScalar(0.65),
+    roughness: 1, metalness: 0, sheen: 1, sheenRoughness: 0.6, sheenColor: new THREE.Color(c)
+  });
+  m.userData.fur = {color: c, len};
+  return m;
+};
+const softMat = (c, ds = false) => new THREE.MeshPhysicalMaterial({
+  color: c, roughness: 0.92, metalness: 0, sheen: 0.7, sheenRoughness: 0.7,
+  sheenColor: new THREE.Color(c).lerp(new THREE.Color(0xffffff), 0.25),
+  side: ds ? THREE.DoubleSide : THREE.FrontSide
+});
+
+// 共通マテリアル
+const COW_WHITE = furMat(0xf5f3ee, 0.068);
+const COW_BLACK = furMat(0x1f1f24, 0.068);
+const COW_GRAY  = furMat(0x9a9ea3, 0.055);
+const FROG_GREEN = furMat(0x3fa355, 0.068);
+const BEIGE     = softMat(0xe8d4c3);
+const HORN_MAT  = softMat(0xe9ccb9);
+const MOUTH_IN  = softMat(0xe7a39b, true);
+const TONGUE    = softMat(0xe86d83);
+const TONGUE_LINE = softMat(0xc44b63);
+const EYE_BLACK = new THREE.MeshPhysicalMaterial({color:0x111116, roughness:0.06, clearcoat:1, clearcoatRoughness:0.04});
+const EYE_RIM   = new THREE.MeshPhysicalMaterial({color:0x9c6628, roughness:0.25, clearcoat:0.6});
+const SHINE     = new THREE.MeshBasicMaterial({color:0xffffff});
+const NOSTRIL   = new THREE.MeshStandardMaterial({color:0x16161a, roughness:0.9});
+
+function mesh(geo, m, parent, pos=[0,0,0], scl=[1,1,1], rot=[0,0,0]){
+  const o = new THREE.Mesh(geo, m);
+  o.position.set(...pos); o.scale.set(...scl); o.rotation.set(...rot);
+  o.castShadow = true;
+  parent.add(o);
+  if (m.userData.fur){
+    for (const fm of furMats(m.userData.fur.color, m.userData.fur.len)){
+      o.add(new THREE.Mesh(geo, fm));
+    }
+  }
+  return o;
+}
+
+const SPH = new THREE.SphereGeometry(1, 36, 26);
+const CYL = new THREE.CylinderGeometry(1, 1, 1, 28);
+const DISC = new THREE.CircleGeometry(1, 36);
+const HALF_UP = new THREE.SphereGeometry(1, 36, 20, 0, Math.PI*2, 0, Math.PI/2);
+const HALF_DN = new THREE.SphereGeometry(1, 36, 20, 0, Math.PI*2, Math.PI/2, Math.PI/2);
+
+function addEye(parent, x, y, z, scale = 1, rotY = 0){
+  const g = new THREE.Group();
+  g.position.set(x, y, z);
+  g.rotation.y = rotY;
+  parent.add(g);
+  // 茶色のフチ＋ツヤ黒の目＋ハイライト
+  mesh(SPH, EYE_RIM,   g, [0, 0, -0.015], [0.16*scale, 0.16*scale, 0.08*scale]);
+  mesh(SPH, EYE_BLACK, g, [0, 0,  0.015], [0.13*scale, 0.13*scale, 0.085*scale]);
+  mesh(SPH, SHINE,     g, [0.04*scale, 0.045*scale, 0.09*scale], [0.032*scale, 0.032*scale, 0.012*scale]);
+}
+
+function addTongue(parent, y, z, sx = 0.45, sz = 0.55){
+  const g = new THREE.Group();
+  g.position.set(0, y, z);
+  parent.add(g);
+  mesh(SPH, TONGUE, g, [0, 0.01, 0], [sx, 0.08, sz]);
+  // 真ん中の縦ライン
+  mesh(CYL, TONGUE_LINE, g, [0, 0.075, 0.04], [0.016, sz*1.5, 0.016], [Math.PI/2, 0, 0]);
+}
+
+// ---------- パペット生成 ----------
+function createPuppetState(buildFn, restX){
+  const root = new THREE.Group(); scene.add(root);
+  const body = new THREE.Group(); root.add(body);
+  const HINGE_Y = 0.05, HINGE_Z = -0.35;
+  const upper = new THREE.Group(); upper.position.set(0, HINGE_Y, HINGE_Z); body.add(upper);
+  const lower = new THREE.Group(); lower.position.set(0, HINGE_Y, HINGE_Z); body.add(lower);
+  const armL = new THREE.Group(); body.add(armL);
+  const armR = new THREE.Group(); body.add(armR);
+
+  const O = (y, z) => [0, y - HINGE_Y, z - HINGE_Z];
+  buildFn({body, upper, lower, armL, armR, O});
+
+  return {
+    root, body, upper, lower, armL, armR,
+    restX,
+    q0: null, sizeRef: null,
+    qCur: new THREE.Quaternion(), prevQ: new THREE.Quaternion(),
+    pos: new THREE.Vector3(restX, 0, 0), vel: new THREE.Vector3(),
+    jaw: 0, openLo: 0.42, openHi: 0.95,
+    armLA: 0, armLV: 0, armRA: 0, armRV: 0,
+    fingerL: 0, fingerR: 0
+  };
+}
+
+// 1. ウシのパペット
+const cow = createPuppetState(({body, upper, lower, armL, armR, O}) => {
+  // 胴体（白いパペット本体）
+  mesh(CYL, COW_WHITE, body, [0, -0.78, -0.05], [0.76, 1.15, 0.72]);
+  mesh(SPH, COW_WHITE, body, [0, -1.32, -0.05], [0.78, 0.36, 0.74]);
+
+  // 上あご：黒い頭部
+  mesh(SPH, COW_BLACK, upper, O(0.68, -0.08), [0.95, 0.76, 0.88]);
+  // てっぺんの白い毛
+  mesh(SPH, COW_WHITE, upper, O(1.26, 0.06), [0.46, 0.34, 0.45]);
+  // 左右の角（ベージュ）
+  for (const s of [-1, 1]){
+    mesh(SPH, HORN_MAT, upper, [s*0.58, O(1.36,0)[1], O(0,-0.02)[2]], [0.16, 0.34, 0.16], [0.15, 0, -s*0.28]);
+    // 垂れ耳（外側黒・内側ベージュ）
+    const ear = new THREE.Group();
+    ear.position.set(s*0.92, O(0.82, 0)[1], O(0, -0.08)[2]);
+    ear.rotation.set(0.1, 0, s*0.42);
+    upper.add(ear);
+    mesh(SPH, COW_BLACK, ear, [s*0.18, -0.14, -0.04], [0.36, 0.25, 0.14]);
+    mesh(SPH, BEIGE,     ear, [s*0.18, -0.16,  0.04], [0.28, 0.19, 0.08]);
+  }
+  // 大きな白い鼻（マズル）
+  mesh(SPH, COW_WHITE, upper, O(0.18, 0.56), [0.84, 0.54, 0.68]);
+  // 鼻の穴（2つ）
+  for (const s of [-1, 1]){
+    mesh(SPH, NOSTRIL, upper, [s*0.27, O(0.32,0)[1], O(0, 1.18)[2]], [0.065, 0.085, 0.04], [0, s*0.2, 0]);
+  }
+  // 目（黒い顔の中央寄り）
+  for (const s of [-1, 1]){
+    addEye(upper, s*0.33, O(0.76,0)[1], O(0, 0.75)[2], 1.05, s*0.18);
+  }
+  // 口の上側（ピンク）
+  mesh(DISC, MOUTH_IN, upper, O(-0.08, 0.36), [0.68, 0.62, 1], [Math.PI/2, 0, 0]);
+
+  // 下あご＋舌
+  mesh(HALF_DN, COW_WHITE, lower, O(-0.08, 0.36), [0.72, 0.36, 0.66]);
+  mesh(DISC, MOUTH_IN, lower, O(-0.08, 0.36), [0.68, 0.62, 1], [-Math.PI/2, 0, 0]);
+  addTongue(lower, O(-0.05, 0)[1], O(0, 0.54)[2], 0.42, 0.44);
+
+  // 左右の腕（白→グレーの帯→黒い手）
+  armL.position.set(-0.74, -0.52, 0.05);
+  armR.position.set( 0.74, -0.52, 0.05);
+  for (const [grp, s] of [[armL, -1], [armR, 1]]){
+    const a = new THREE.Group();
+    a.rotation.z = s * 0.35;
+    grp.add(a);
+    mesh(CYL, COW_WHITE, a, [s*0.22, 0, 0], [0.24, 0.46, 0.24], [0, 0, Math.PI/2]);
+    mesh(CYL, COW_GRAY,  a, [s*0.44, 0, 0], [0.245, 0.16, 0.245], [0, 0, Math.PI/2]);
+    mesh(SPH, COW_BLACK, a, [s*0.64, 0, 0], [0.28, 0.26, 0.25]);
+  }
+}, -1.55);
+
+// 2. カエルのパペット
+const frog = createPuppetState(({body, upper, lower, armL, armR, O}) => {
+  // 胴体（緑のパペット本体）
+  mesh(CYL, FROG_GREEN, body, [0, -0.82, -0.05], [0.76, 1.12, 0.72]);
+  mesh(SPH, FROG_GREEN, body, [0, -1.34, -0.05], [0.78, 0.36, 0.74]);
+
+  // 上あご：横に広いカエル頭
+  mesh(HALF_UP, FROG_GREEN, upper, O(0.05, 0.28), [1.02, 0.92, 0.98]);
+  // 目のふくらみ（左右にボコッと突き出す）
+  for (const s of [-1, 1]){
+    mesh(SPH, FROG_GREEN, upper, [s*0.64, O(0.76,0)[1], O(0, 0.22)[2]], [0.36, 0.38, 0.34]);
+    addEye(upper, s*0.72, O(0.82,0)[1], O(0, 0.50)[2], 1.12, s*0.42);
+  }
+  // 口の上側（ピンク）
+  mesh(DISC, MOUTH_IN, upper, O(0.04, 0.28), [0.94, 0.90, 1], [Math.PI/2, 0, 0]);
+
+  // 下あご＋大きめの舌
+  mesh(HALF_DN, FROG_GREEN, lower, O(0.04, 0.28), [0.96, 0.46, 0.92]);
+  mesh(DISC, MOUTH_IN, lower, O(0.04, 0.28), [0.94, 0.90, 1], [-Math.PI/2, 0, 0]);
+  addTongue(lower, O(0.07, 0)[1], O(0, 0.52)[2], 0.56, 0.52);
+
+  // 左右の腕（緑の袖＋肌色の丸い手）
+  armL.position.set(-0.74, -0.46, 0.05);
+  armR.position.set( 0.74, -0.46, 0.05);
+  for (const [grp, s] of [[armL, -1], [armR, 1]]){
+    const a = new THREE.Group();
+    a.rotation.z = s * 0.22;
+    grp.add(a);
+    mesh(CYL, FROG_GREEN, a, [s*0.24, 0, 0], [0.26, 0.52, 0.26], [0, 0, Math.PI/2]);
+    // 肌色の手のひら＋丸い3本指
+    mesh(SPH, BEIGE, a, [s*0.58, 0, 0.02], [0.24, 0.25, 0.14]);
+    mesh(SPH, BEIGE, a, [s*0.72,  0.15, 0.04], [0.11, 0.11, 0.09]);
+    mesh(SPH, BEIGE, a, [s*0.77,  0.00, 0.05], [0.12, 0.11, 0.09]);
+    mesh(SPH, BEIGE, a, [s*0.71, -0.15, 0.04], [0.11, 0.11, 0.09]);
+  }
+}, 1.55);
+
+// モード管理: "cow" | "frog" | "both"
+let mode = "both";
+function setMode(m){
+  mode = m;
+  $("mCow").classList.toggle("on", m === "cow");
+  $("mFrog").classList.toggle("on", m === "frog");
+  $("mBoth").classList.toggle("on", m === "both");
+  cow.root.visible  = (m === "cow"  || m === "both");
+  frog.root.visible = (m === "frog" || m === "both");
+  cow.restX  = (m === "both") ? -1.55 : 0;
+  frog.restX = (m === "both") ?  1.55 : 0;
+  cow.q0 = frog.q0 = null;
+}
+$("mCow").onclick  = () => setMode("cow");
+$("mFrog").onclick = () => setMode("frog");
+$("mBoth").onclick = () => setMode("both");
+setMode("both");
+
+function resize(){
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.fov = w < h ? 58 : 35;
+  cam.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+resize();
+
+// ---------- 手の読み取り ----------
+let land = null, video = $("v"), lastVideoTime = -1, tracking = false;
+let hands = []; // 検出された手リスト
+
+async function start(){
+  $("go").disabled = true; msg("");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    msg("このブラウザではカメラが使えません。\nSafari か Chrome で、https のページとして開いてください。");
+    $("go").disabled = false; return;
+  }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:"user", width:{ideal:1280}, height:{ideal:720}}, audio:false});
+    video.srcObject = stream; await video.play();
+  }catch(e){
+    msg("カメラを使わせてもらえませんでした。\nブラウザのカメラの許可を「許可」にして、もう一度押してください。");
+    $("go").disabled = false; return;
+  }
+  try{
+    msg("手を読む準備中…");
+    const vision = await import("./lib/mediapipe/vision_bundle.mjs");
+    const files = await vision.FilesetResolver.forVisionTasks("./lib/mediapipe");
+    const opts = d => ({
+      baseOptions:{modelAssetPath:"./lib/mediapipe/hand_landmarker.task", delegate:d},
+      runningMode:"VIDEO", numHands:2,
+      minHandDetectionConfidence:0.5, minHandPresenceConfidence:0.4, minTrackingConfidence:0.4
+    });
+    try{ land = await vision.HandLandmarker.createFromOptions(files, opts("GPU")); }
+    catch(e){ land = await vision.HandLandmarker.createFromOptions(files, opts("CPU")); }
+  }catch(e){
+    msg("手を読む部品を読み込めませんでした。\nページを開き直してください。(" + (e && e.message || e) + ")");
+    $("go").disabled = false; return;
+  }
+  msg(""); $("start").style.display = "none";
+  $("pip").style.display = "block"; $("tools").style.display = "flex";
+  tracking = true;
+}
+$("go").onclick = start;
+$("pipBtn").onclick = () => { const p = $("pip"); p.style.display = p.style.display === "none" ? "block" : "none"; };
+
+const toV = p => new THREE.Vector3(-p.x, -p.y, -p.z);
+const dots = $("dots"), dctx = dots.getContext("2d");
+
+function parseHand(L, W){
+  // 向き: 手首→中指付け根 = 上、人差し指付け根→小指付け根 = 横
+  const w = toV(W[0]), m = toV(W[9]), a = toV(W[5]), b = toV(W[17]);
+  const up = m.clone().sub(w).normalize();
+  let side = a.clone().sub(b).normalize();
+  const nrm = new THREE.Vector3().crossVectors(side, up).normalize();
+  side = new THREE.Vector3().crossVectors(up, nrm).normalize();
+  const q = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side, up, nrm));
+
+  const palm = Math.max(w.distanceTo(m), 1e-4);
+
+  // 口: 親指(4)と中指(12)・薬指(16)の中点の距離 ÷ 手のひらサイズ
+  const midTips = toV(W[12]).add(toV(W[16])).multiplyScalar(0.5);
+  const open = toV(W[4]).distanceTo(midTips) / palm;
+
+  // 腕操作用の指の伸び具合（0=曲げた / 1=ピンと伸ばした・上げた）
+  // 人差し指(8)と小指(20)をそれぞれの付け根(5, 17)からの距離で計測
+  const idxExt = THREE.MathUtils.clamp((toV(W[8]).distanceTo(a) / palm - 0.35) / 0.55, 0, 1);
+  const pnkExt = THREE.MathUtils.clamp((toV(W[20]).distanceTo(b) / palm - 0.25) / 0.45, 0, 1);
+
+  // 画面上の左右(鏡映しなので 1 - x)で、どちらの指が画面の左/右かを自動判定
+  const idxScreenX = 1 - L[5].x;
+  const pnkScreenX = 1 - L[17].x;
+  const fingerL = idxScreenX < pnkScreenX ? idxExt : pnkExt;
+  const fingerR = idxScreenX < pnkScreenX ? pnkExt : idxExt;
+
+  const cx = 1 - (L[0].x + L[9].x)/2;
+  const cy = (L[0].y + L[9].y)/2;
+  const size = Math.hypot(L[0].x - L[9].x, L[0].y - L[9].y);
+  return {q, open, cx, cy, size, fingerL, fingerR};
+}
+
+function readHands(now){
+  if (!land || video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const r = land.detectForVideo(video, now);
+  if (dots.width !== video.videoWidth){ dots.width = video.videoWidth; dots.height = video.videoHeight; }
+  dctx.clearRect(0, 0, dots.width, dots.height);
+  if (!r.landmarks || !r.landmarks.length){ hands = []; return; }
+
+  const list = [];
+  for (let i = 0; i < r.landmarks.length; i++){
+    const L = r.landmarks[i], W = r.worldLandmarks[i];
+    // ランドマーク描画（腕用の人差し指8・小指20は水色、口用の親指4・中指12は赤っぽく表示）
+    for (let j = 0; j < L.length; j++){
+      const p = L[j];
+      dctx.fillStyle = (j === 8 || j === 20) ? "#38d9ff" : (j === 4 || j === 12) ? "#ff6b6b" : "#ffd23f";
+      dctx.beginPath(); dctx.arc(p.x*dots.width, p.y*dots.height, (j===4||j===8||j===12||j===20)?6.5:4, 0, 7); dctx.fill();
+    }
+    list.push(parseHand(L, W));
+  }
+  // 画面左から右の順に並べる
+  list.sort((a, b) => a.cx - b.cx);
+  hands = list;
+}
+
+$("front").onclick = () => {
+  cow.q0 = null; frog.q0 = null;
+};
+
+// テスト用フック
+if (location.hash === "#test"){
+  window.__setHand = h => {
+    hands = h ? [{...h, fingerL: h.fingerL ?? 0.5, fingerR: h.fingerR ?? 0.5, q: new THREE.Quaternion().setFromEuler(new THREE.Euler(...(h.e || [0,0,0])))}] : [];
+  };
+}
+
+// ---------- パペット更新 ----------
+function updatePuppet(p, hand, dt, t, phase){
+  const k = 1 - Math.exp(-dt * 14);
+  const target = new THREE.Vector3(p.restX, Math.sin(t*1.6 + phase)*0.07, 0);
+  let tq = new THREE.Quaternion();
+  let tOpen = 0, tFL = 0.25, tFR = 0.25;
+
+  if (hand){
+    if (!p.q0){ p.q0 = hand.q.clone(); p.sizeRef = hand.size; }
+    tq = hand.q.clone().multiply(p.q0.clone().invert());
+    p.openLo = Math.min(p.openLo + dt*0.02, hand.open);
+    p.openHi = Math.max(p.openHi - dt*0.02, hand.open, p.openLo + 0.28);
+    tOpen = THREE.MathUtils.clamp((hand.open - p.openLo) / (p.openHi - p.openLo), 0, 1);
+
+    const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov/2)) * cam.position.z;
+    const halfW = halfH * cam.aspect;
+    target.set(
+      (hand.cx - 0.5) * 2 * halfW * 0.9,
+      -(hand.cy - 0.5) * 2 * halfH * 0.9 + 0.25,
+      THREE.MathUtils.clamp((hand.size / p.sizeRef - 1) * 3, -2, 2.5)
+    );
+    tFL = hand.fingerL;
+    tFR = hand.fingerR;
+  }
+
+  const before = p.pos.clone();
+  p.pos.lerp(target, k);
+  p.vel.copy(p.pos).sub(before).divideScalar(Math.max(dt, 1e-3));
+  p.prevQ.copy(p.qCur);
+  p.qCur.slerp(tq, k);
+  p.jaw += (tOpen - p.jaw) * (1 - Math.exp(-dt * 20));
+  p.fingerL += (tFL - p.fingerL) * (1 - Math.exp(-dt * 18));
+  p.fingerR += (tFR - p.fingerR) * (1 - Math.exp(-dt * 18));
+
+  p.root.position.copy(p.pos);
+  p.root.quaternion.copy(p.qCur);
+
+  // パクパク（上あご・下あご）
+  p.upper.rotation.x = -p.jaw * 0.68;
+  p.lower.rotation.x =  p.jaw * 0.42;
+  p.body.scale.set(1 + p.jaw*0.035, 1 - p.jaw*0.025, 1);
+
+  // 腕の動き = 指の曲げ伸ばし + 体の動きによるばね揺れ
+  const fLAng = (p.fingerL - 0.35) * 1.05; // 指を伸ばすと腕が上がる・開く
+  const fRAng = (p.fingerR - 0.35) * 1.05;
+  p.armLV += (-p.armLA*55 - p.armLV*7 + p.vel.y*2.2 + p.jaw*5) * dt; p.armLA += p.armLV * dt;
+  p.armRV += (-p.armRA*55 - p.armRV*7 + p.vel.y*2.2 + p.jaw*5) * dt; p.armRA += p.armRV * dt;
+
+  p.armL.rotation.z = -THREE.MathUtils.clamp(fLAng + p.armLA, -0.85, 0.95) + Math.sin(t*2.6 + phase)*0.04;
+  p.armR.rotation.z =  THREE.MathUtils.clamp(fRAng + p.armRA, -0.85, 0.95) - Math.sin(t*2.6 + phase)*0.04;
+  // 指を曲げると少し前にパタッと出る
+  p.armL.rotation.y = (1 - p.fingerL) * 0.55;
+  p.armR.rotation.y = -(1 - p.fingerR) * 0.55;
+}
+
+const clock = new THREE.Clock();
+function frame(){
+  requestAnimationFrame(frame);
+  const dt = Math.min(clock.getDelta(), 0.05), now = performance.now(), t = now/1000;
+  if (tracking) readHands(now);
+
+  let hCow = null, hFrog = null;
+  if (mode === "cow"){
+    hCow = hands[0] || null;
+  } else if (mode === "frog"){
+    hFrog = hands[0] || null;
+  } else {
+    if (hands.length >= 2){
+      hCow = hands[0]; hFrog = hands[1];
+    } else if (hands.length === 1){
+      // 片手だけのときは画面の左半分ならウシ、右半分ならカエルに反応
+      if (hands[0].cx < 0.5) hCow = hands[0]; else hFrog = hands[0];
+    }
+  }
+
+  if (cow.root.visible)  updatePuppet(cow,  hCow,  dt, t, 0);
+  if (frog.root.visible) updatePuppet(frog, hFrog, dt, t, 1.4);
+
+  renderer.render(scene, cam);
+}
+frame();
+</script>
+</body>
+</html>
