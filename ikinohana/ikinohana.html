@@ -62,7 +62,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev28</div>
+<div id="rev">rev29</div>
 <div id="jinLab"><span>胸の呼吸</span><span>お腹の呼吸</span></div>
 <canvas id="cv"></canvas>
 <canvas id="cv3" style="display:none"></canvas>
@@ -87,7 +87,7 @@
   </div>
   <div id="jinBox" style="display:none">
     <div class="pats" id="jinKinds"><button data-k="belly">お腹の呼吸</button><button data-k="chest">胸の呼吸</button><button data-k="compare">くらべる</button></div>
-    <div class="pats" id="jinMoves"><button data-g="big">体操</button><button data-g="mid">中間</button><button data-g="still">じっと</button></div>
+    <div class="pats" id="jinMoves"><button data-g="raise">中間</button><button data-g="still">じっと</button></div>
     <div class="pats" id="jinViews"><button data-v="front">正面</button><button data-v="half">ななめ</button><button data-v="side">よこ</button></div>
     <div class="pats" id="jinSizes"><button data-z="full">全身</button><button data-z="upper">上半身</button><button data-z="chest">胸まで</button></div>
     <div class="pats" id="jinShows"><button data-w="all">ぜんぶ</button><button data-w="both">骨とからだ</button><button data-w="bone">骨だけ</button><button data-w="body">からだだけ</button></div>
@@ -145,9 +145,10 @@
     long: "吐くほうを少し長く。楽に感じる人が多い",
     sigh: "鼻で吸って、少し吸い足して、口から長く吐く"
   };
-  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"mid", jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinKind:"belly" };
+  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"raise", jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinKind:"belly" };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved) for (var k in st) if (k in saved) st[k] = saved[k]; }
   catch (e) { console.warn("前回の設定を読めませんでした", e); }
+  if (st.jinMove !== "still") st.jinMove = "raise";        // rev28 までの「体操」「中間」
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch(e) { console.warn("設定を保存できませんでした", e); } }
 
   var $ = function(id){ return document.getElementById(id); };
@@ -217,7 +218,7 @@
     }
     var f = bl !== undefined && bl < 1 ? 0.10 + 0.90*bl : 1, el = $("cv3");
     el.style.transformOrigin = "50% 42%"; el.style.transform = (lrX || f < 1) ? "translateX(" + lrX + "px) scaleY(" + f + ")" : "";
-    jin.render(Math.max(0, Math.min(1, (s - MIN)/(MAX - MIN))), now, W, H, DPR, st.mode === "relax" && st.pat === "sigh", { big:1, mid:.45, still:0 }[st.jinMove] || 0, st.jinShow, st.jinSize, !!st.jinSolid, st.jinKind);
+    jin.render(Math.max(0, Math.min(1, (s - MIN)/(MAX - MIN))), now, W, H, DPR, st.mode === "relax" && st.pat === "sigh", st.jinMove !== "still", st.jinShow, st.jinSize, !!st.jinSolid, st.jinKind);
   }
   function draw(s, now, bl){
     if (st.flower === "jintai") { drawJintai(s, now, bl); return; }
@@ -1718,7 +1719,6 @@
     plan = steps(); cyc = plan.reduce(function(a,b){ return a+b[0]; }, 0); breaths = 0; lrLast = null;
     if (st.lr && st.lrSnd) { try { if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === "suspended") ac.resume(); } catch(e) { ac = null; console.warn("音の準備ができませんでした", e); } }
     t0 = performance.now(); endAt = t0 + Math.ceil(st.mins*60/cyc)*cyc*1000;   // 1回分の倍数に切り上げ(吐き終わりで止まる)
-    if (jin) jin.reset();                                  // 体操を最初の深呼吸から
     mode = "run";
     $("panel").style.display = "none"; $("ctl").style.display = "flex"; $("pause").textContent = "⏸️"; $("pause").title = "一時停止(スペース)";
     lastWord = ""; $("word").textContent = ""; $("word").style.opacity = 1;

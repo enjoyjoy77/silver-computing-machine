@@ -190,38 +190,26 @@ window.JIN3D = function(canvas, D, T){
     fragmentShader:"uniform vec3 col; uniform float a; varying vec2 q; void main(){ float d = 1.0 - min(1.0, length(q)); gl_FragColor = vec4(col, a*d*d); }" });
   var halo = new T.Mesh(new T.PlaneGeometry(2, 2), hm); halo.renderOrder = -5; halo.frustumCulled = false; scene.add(halo);
 
-  // ---- 体操: 姿勢も開き具合だけで決まる(吸うとき・吐くときで道すじがちがい、吸いきり・吐ききりでは必ずつながる) ----
-  var R = Math.PI/180, X = new T.Vector3(1,0,0), Y = new T.Vector3(0,1,0), Z = new T.Vector3(0,0,1);
+  // ---- 中間: ラジオ体操第一の13「深呼吸」。吸いながら腕を前から上げ、頭の上で少し外へ開き、吐きながら横から下ろす ----
+  var R = Math.PI/180, ID = new T.Quaternion(), X = new T.Vector3(1,0,0), Y = new T.Vector3(0,1,0);
   function Q(ax, deg){ return new T.Quaternion().setFromAxisAngle(ax, deg*R); }
-  function lift(d, be){ return Q(new T.Vector3(Math.cos(be*R), Math.sin(be*R), 0), -d); }   // 左腕を上げる。be=0 真ん前 / 90 真横
-  function side(d){ return lift(d, 90); }
-  var UP = 150, B1 = 48, B2 = 76, TW = lift(UP, B2).invert().multiply(lift(UP, B1)), ID = new T.Quaternion();
-  function flex(d){ return lift(d, B1); }                          // ななめ前から上げる
-  function down(d){ return lift(d, B2).multiply(ID.clone().slerp(TW, Math.pow(d/UP, 2))); }   // 横を通って下ろす道(真上では flex とぴったり同じ)
-  function late(q, a){ return 1 - sst(a, 1, q); }
+  function front(o){ return Q(Y, 36*o*o).multiply(Q(X, -166*o)); }     // 左腕を前から上げる(上で外へ開く)
+  function side(o){ return Q(Y, -126*o); }                              // 左腕を横から上げ下ろしする
+  // 前から上げた腕と横から上げた腕は、上で向きは同じでも、ねじれがちがう。その真ん中(TOP)で出会わせ、ねじれを両方の道に半分ずつ配る
+  var TOP = front(1).slerp(side(1), .5), TF = front(1).invert().multiply(TOP), TS = side(1).invert().multiply(TOP);
   // 返すもの: L,R=腕(左の形で書き、右は左右を裏返す) eL,eR=ひじ g=肩の上がり sp=[前まげ,左横まげ,左ひねり] nk=首も同じ
-  var MOVES = [
-    function(o, up, alt){ var a = up ? flex(UP*o) : down(UP*o), e = up ? 8 + 8*Math.sin(Math.PI*o) : 8 + 34*Math.sin(Math.PI*o); return { L:a, R:a, eL:e, eR:e, g:16*o, sp:[-7*o,0,0], nk:[-16*o,0,0] }; },      // 深呼吸
-    function(o, up, alt){ var q = 1 - o, h = up ? o : late(q, .45), w = up ? 0 : Math.sin(Math.PI*q), a = side(UP*h), k = side(6*o + 34*w);                                                                      // 横まげ
-      return alt > 0 ? { L:a, R:k, eL:10+14*w, eR:8+25*w, gL:16*h, gR:0, sp:[0,-25*w,0], nk:[0,-12*w,0] } : { L:k, R:a, eL:8+25*w, eR:10+14*w, gL:0, gR:16*h, sp:[0,25*w,0], nk:[0,12*w,0] }; },
-    function(o, up){ var q = 1 - o, w = up ? 0 : Math.sin(Math.PI*q), h = up ? o : late(q, .3), a = Q(Z, 22*h - 95*w).multiply(side(82*h)); return { L:a, R:a, eL:12+45*w, eR:12+45*w, g:5*h, sp:[-15*o + 20*w,0,0], nk:[-22*o + 22*w,0,0] }; },   // 胸そらし→丸める
-    function(o, up, alt){ var q = 1 - o, w = up ? 0 : Math.sin(Math.PI*q)*alt, h = up ? o : late(q, .4), a = Q(Z, 10*h).multiply(side(78*h)); return { L:a, R:a, eL:14, eR:14, g:4*h, sp:[-3*o,0,36*w], nk:[0,0,22*w] }; },               // 体ひねり
-    function(o, up, alt){ var w = up ? 0 : Math.sin(Math.PI*(1 - o)), a = side(6*o); return { L:a, R:a, eL:8, eR:8, g:9*o, sp:[-2*o,0,0], nk:[-14*o + 10*w, 25*w*alt, 0] }; }                                                                  // 肩を上げて、首を横へ
-  ];
-  var ORDER = [0,0,1,1,0,2,2,0,3,3,0,4,4], PIV = [[-70,980],[-68,1035],[-58,1090],[-46,1145],[-39,1200],[-37,1255],[-42,1310],[-55,1365],[-64,1420],[-66,1475]];
-  function still(o){ return { L:ID, R:ID, eL:0, eR:0, g:3*o, sp:[-2*o,0,0], nk:[-7*o,0,0] }; }
-  function soften(p, m){                                           // 姿勢を m 倍(0〜1)に小さくする
-    var o = { L:ID.clone().slerp(p.L, m), R:ID.clone().slerp(p.R, m) };
-    ["eL","eR","g","gL","gR"].forEach(function(k){ if (p[k] !== undefined) o[k] = p[k]*m; });
-    ["sp","nk"].forEach(function(k){ o[k] = p[k].map(function(v){ return v*m; }); });
-    return o;
+  function raise(open, up){
+    var o = Math.max(0, Math.min(1, (open - .015)/.97)), q = up ? front(o).multiply(ID.clone().slerp(TF, o)) : side(o).multiply(ID.clone().slerp(TS, o)), e = 5 + 7*Math.sin(Math.PI*o);
+    return { L:q, R:q, eL:e, eR:e, g:16*o, sp:[-6*o,0,0], nk:[-13*o,0,0] };
   }
+  var PIV = [[-70,980],[-68,1035],[-58,1090],[-46,1145],[-39,1200],[-37,1255],[-42,1310],[-55,1365],[-64,1420],[-66,1475]];
+  function still(o){ return { L:ID, R:ID, eL:0, eR:0, g:3*o, sp:[-2*o,0,0], nk:[-7*o,0,0] }; }
   function axis(v, q){ var w = q.w < 0 ? -1 : 1, a = 2*Math.acos(Math.min(1, Math.abs(q.w))), s = Math.sqrt(Math.max(0, 1 - q.w*q.w)); if (s < 1e-5) v.set(1,0,0,0); else v.set(q.x*w/s, q.y*w/s, q.z*w/s, a); }
   var m1 = new T.Matrix4(), m2 = new T.Matrix4(), eu = new T.Euler();
   function setPose(p){
     axis(U.qS.value[0], p.L); axis(U.qS.value[1], new T.Quaternion(p.R.x, -p.R.y, -p.R.z, p.R.w));
     U.qE.value[0].set(1,0,0,-p.eL*R); U.qE.value[1].set(1,0,0,-p.eR*R);
-    U.qG.value[0].set(0,1,0,-(p.gL === undefined ? p.g : p.gL)*R); U.qG.value[1].set(0,1,0,(p.gR === undefined ? p.g : p.gR)*R);
+    U.qG.value[0].set(0,1,0,-p.g*R); U.qG.value[1].set(0,1,0,p.g*R);
     for (var i=0;i<10;i++) {
       var a = i < 7 ? p.sp : p.nk, n = i < 7 ? 7 : 3, v = PIV[i];
       m1.makeRotationFromEuler(eu.set(a[0]*R/n, a[1]*R/n, a[2]*R/n)); m1.setPosition(0, v[0], v[1]); m2.makeTranslation(0, -v[0], -v[1]);
@@ -249,7 +237,7 @@ window.JIN3D = function(canvas, D, T){
     mats.rib.col.value.setRGB(.92 + .08*e, .88 - .42*e, .80 - .50*e);
     var a = LOOK.rib[1], s = shown === "both" || shown === "bone"; mats.rib.al.value.set(s ? 1 : a[0] + .38*e, s ? 1 : a[1] + .25*e);
   }
-  var up = true, count = 0, frame = 0;                            // frame: 0=じっと(胴だけ大きく) 1=体操(全身)
+  var up = true, frame = 0;                            // frame: 0=じっと(胴だけ) 1=腕を上げる(足も描く)
 
   // ---- 見る向き(ドラッグで回す・ホイール/2本指で大きさ) ----
   var view = { az:1.2, el:.06, zoom:1, to:null }, ptr = {}, pinch = 0;
@@ -268,7 +256,6 @@ window.JIN3D = function(canvas, D, T){
 
   var shot = null, last = null, dir = 0, mouth = 0, wantMouth = 0, IN = new T.Color(.26,.78,1), OUT = new T.Color(1,.68,.46), REST = new T.Color(.42,.78,.82), SKIN = new T.Color(.62,.72,.86);
   return { view:view, turn:function(az){ view.to = az; view.az = Math.atan2(Math.sin(view.az), Math.cos(view.az)); view.el = .06; },
-    reset:function(){ count = 0; up = true; },
     render:function(open, now, W, H, dpr, byMouth, gym, show, size, solid, kind){
     var both = kind === "compare"; if (both) gym = 0;
     var want = kind === "chest" ? 1 : 0; 
@@ -279,11 +266,10 @@ window.JIN3D = function(canvas, D, T){
     if (!byMouth || open < .04) wantMouth = 0; else if (open > .97) wantMouth = 1;
     mouth += (wantMouth - mouth)*(1 - Math.exp(-dt*6));
     U.b.value = open;
-    if (up && open > .985) up = false; else if (!up && open < .015) { up = true; count++; }
     kindNow = kindNow === null || !dt ? want : kindNow + (want - kindNow)*(1 - Math.exp(-dt*3));
-    var pose0 = gym ? soften(MOVES[ORDER[count % ORDER.length]](open, up, count % 2 ? -1 : 1), +gym) : still(open);
-    if (pose0.gL !== undefined) { pose0.gL += 7*open*kindNow; pose0.gR += 7*open*kindNow; }
-    pose0.g = (pose0.g || 0) + 7*open*(both ? 0 : kindNow); setPose(pose0);          // 胸の呼吸は肩も上がる
+    if (up && open > .985) up = false; else if (!up && open < .015) up = true;
+    var pose0 = gym ? raise(open, up) : still(open);
+    pose0.g += 7*open*(both ? 0 : kindNow); setPose(pose0);          // 胸の呼吸は肩も上がる
     frame = dt ? frame + ((gym ? 1 : 0) - frame)*(1 - Math.exp(-dt*4)) : (gym ? 1 : 0);
     U.cut.value = shown === "all" ? 1 - frame : 0; Object.keys(parts).forEach(function(n){ parts[n].forEach(function(m){ m.visible = m.userData.on; }); }); if (!gym && shown === "all") limbs.forEach(function(m){ m.visible = false; });
     if (view.to !== null) { view.az += (view.to - view.az)*(1 - Math.exp(-dt*5)); if (Math.abs(view.to - view.az) < .002) view.to = null; }
@@ -310,9 +296,9 @@ window.JIN3D = function(canvas, D, T){
     ag.attributes.position.needsUpdate = true; ag.attributes.a.needsUpdate = true;
     if (canvas._w !== W || canvas._h !== H || canvas._d !== dpr) { gl.setPixelRatio(dpr); gl.setSize(W, H, false); canvas._w = W; canvas._h = H; canvas._d = dpr; }
     var tall = H > W, vw = both && !tall ? W/2 : W, vh = both && tall ? H/2 : H; cam.aspect = vw/vh; cam.updateProjectionMatrix();
-    // 写す範囲(mm): 縦の半分の長さと、真ん中の高さ。full=全身 / upper=腰から上げた手の先まで / chest=顔・肩・胸
-    var tan = Math.tan(cam.fov*Math.PI/360), as1 = cam.aspect, chest = size === "chest", h1 = Math.max(830, 640/as1), h2 = Math.max(700, 330/as1);
-    var to = chest ? [Math.max(300, 175/as1), 1370] : !gym ? [both ? Math.max(430, 300/as1) : Math.max(545, 350/as1), both ? 1225 : 1125] : size === "full" ? [h1, 2250 - h1] : gym < .7 ? [Math.max(560, 330/as1), 1140 + .7*(Math.max(560, 330/as1) - 560)] : [h2, 2215 - h2];
+    // 写す範囲(mm): 縦の半分の長さと、真ん中の高さ。full=全身 / upper=上半身と上げた手の先 / chest=顔・肩・胸
+    var tan = Math.tan(cam.fov*Math.PI/360), as1 = cam.aspect, chest = size === "chest", h1 = Math.max(1170, 700/as1), h2 = Math.max(700, 420/as1);
+    var to = chest ? [Math.max(300, 175/as1), 1370] : !gym ? [both ? Math.max(430, 300/as1) : Math.max(545, 350/as1), both ? 1225 : 1125] : size === "full" ? [h1, 1075] : [h2, 2230 - h2];
     if (!shot || !dt) shot = to.slice(); else { var es = 1 - Math.exp(-dt*4); shot[0] += (to[0] - shot[0])*es; shot[1] += (to[1] - shot[1])*es; }
     var hh = shot[0], cz = shot[1], fit = hh/tan/view.zoom, ce = Math.cos(view.el);
     if (!chest) cz += (1125 - cz)*Math.min(1, Math.max(0, view.zoom - 1));       // 大きくしたら胸とお腹を真ん中に
