@@ -59,8 +59,9 @@
 </style>
 </head>
 <body>
-<div id="rev">rev24</div>
+<div id="rev">rev25</div>
 <canvas id="cv"></canvas>
+<canvas id="cv3" style="display:none"></canvas>
 <div id="left"></div>
 <div id="word"></div>
 <div id="ctl"><button id="pause" title="一時停止(スペース)">⏸️</button><button id="stop" title="やめる(Esc)">⏹️</button></div>
@@ -78,7 +79,9 @@
     <button data-f="hotaru">ほたる</button>
     <button data-f="lantana">ランタナ</button>
     <button data-f="maru">まる</button>
+    <button data-f="jintai">人体模型</button>
   </div>
+  <p class="sub" id="jinCredit" style="display:none;font-size:10px">BodyParts3D, © The Database Center for Life Science licensed under <a href="https://creativecommons.org/licenses/by/4.0/" style="color:inherit">CC Attribution 4.0 International</a> / 一部改変</p>
   <div class="tabs" id="tabs">
     <button data-m="relax">リラックス</button>
     <button data-m="train">トレーニング</button>
@@ -172,7 +175,39 @@
     return 0.5 - 0.5*Math.cos(Math.PI * (dt - BL_CLOSE - BL_HOLD)/BL_OPEN);
   }
   var lrX = 0;   // ひだりみぎ: 花を横にずらす量(画素)
+  // ---- 人体模型(3D)。データが大きいので、選ばれたときだけ jintai フォルダから読みこむ ----
+  var jin = null, jinState = 0, jinMsg = "";   // 0=まだ 1=読みこみ中 2=使える 3=だめ
+  function jinFail(m, e){ jinState = 3; jinMsg = m; console.error(m, e || ""); }
+  function jinLoad(){
+    jinState = 1; jinMsg = "よみこみ中…";
+    var files = ["three.min.js", "jintai_data.js", "jintai.js"];
+    (function next(){
+      if (!files.length) {
+        try { jin = window.JIN3D($("cv3"), window.JINTAI, window.THREE); window.JINTAI = null; jinState = 2; }
+        catch(e) { jinFail("この画面では3Dを表示できませんでした。ほかの種類を選んでください。", e); }
+        return;
+      }
+      var f = files.shift(), el = document.createElement("script"); el.src = "jintai/" + f; el.onload = next;
+      el.onerror = function(){ jinFail("人体模型のファイル(jintai/" + f + ")を読みこめませんでした。ページを開き直してください。"); };
+      document.head.appendChild(el);
+    })();
+  }
+  function jinShow(on){ var d = on && jinState === 2 ? "block" : "none"; if ($("cv3").style.display !== d) $("cv3").style.display = d; }
+  function drawJintai(s, now, bl){
+    cx.setTransform(DPR,0,0,DPR,0,0); cx.clearRect(0,0,W,H);
+    if (jinState === 0) jinLoad();
+    jinShow(true);
+    if (jinState !== 2) {
+      cx.fillStyle = "#c9d1dc"; cx.font = "15px sans-serif"; cx.textAlign = "center";
+      var tx = jinMsg, n = Math.max(8, Math.floor((W - 30)/15)); for (var i=0;i*n<tx.length;i++) cx.fillText(tx.substr(i*n, n), W/2, H*0.42 + i*22);
+      return;
+    }
+    var f = bl !== undefined && bl < 1 ? 0.10 + 0.90*bl : 1, el = $("cv3");
+    el.style.transformOrigin = "50% 42%"; el.style.transform = (lrX || f < 1) ? "translateX(" + lrX + "px) scaleY(" + f + ")" : "";
+    jin.render(Math.max(0, Math.min(1, (s - MIN)/(MAX - MIN))), now, W, H, DPR, st.mode === "relax" && st.pat === "sigh");
+  }
   function draw(s, now, bl){
+    if (st.flower === "jintai") { drawJintai(s, now, bl); return; }
     cx.setTransform(DPR,0,0,DPR,0,0);
     cx.clearRect(0,0,W,H);
     if (lrX) cx.translate(lrX, 0);
@@ -1575,6 +1610,7 @@
     var fps = mode === "run" ? 30 : 12;
     if (now - lastDraw < 1000/fps - 2) return;
     lastDraw = now;
+    if (st.flower !== "jintai" || st.mode === "music") jinShow(false);
     if (mode === "idle") {
       if (st.mode === "music") { var pv = SK_EV[String(st.skLen)] || SK_EV["5"]; drawShinkai(skHold >= 0 ? skHold : pv.sec.C3 + (now/1000) % 30); }   // 見本: 曲の中ほどの場面
       else draw(MIN + 0.08 + 0.05*Math.sin(now/1400), now);
@@ -1704,6 +1740,8 @@
     ["flowers", "patDesc"].forEach(function(id){ $(id).style.display = mu ? "none" : ""; });
     ["mins", "blink", "lr"].forEach(function(id){ $(id).parentNode.style.display = mu ? "none" : ""; });
     $("lrBox").style.display = (!mu && st.lr) ? "block" : "none";
+    if (mu || st.flower !== "jintai") jinShow(false);
+    $("jinCredit").style.display = (!mu && st.flower === "jintai") ? "block" : "none";
     $("rateV").textContent = st.rate + "回/分";
     $("sideV").textContent = st.side + "秒";
     $("minsV").textContent = st.mins + "分";
@@ -1755,7 +1793,7 @@
   });
   $("back").onclick = function(){ $("done").classList.remove("on"); $("panel").style.display = "block"; };
 
-  window.__iki = { draw:function(f, s, now){ st.flower = f; draw(s, now); }, lantana:function(){ LZ = null; }, size:function(){ return [W, H, DPR]; },
+  window.__iki = { jin:function(){ return jin; }, draw:function(f, s, now){ st.flower = f; draw(s, now); }, lantana:function(){ LZ = null; }, size:function(){ return [W, H, DPR]; },
     shinkai:function(t, len){ if (len) st.skLen = len; skLastT = -1; skHold = t; drawShinkai(t); } };   // 確認用(待機中の見本をその時刻で止める。-1で戻す)
   var skHold = -1;
   requestAnimationFrame(loop);
