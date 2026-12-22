@@ -11,6 +11,9 @@
     font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif; overflow:hidden; }
   #rev { position:fixed; top:4px; right:8px; font-size:11px; color:var(--sub); z-index:9; }
   canvas { position:fixed; inset:0; width:100%; height:100%; }
+  #jinLab { position:fixed; inset:0; display:none; pointer-events:none; color:#e8eef5; font-size:18px; text-shadow:0 0 8px #0b0d12; }
+  #jinLab span { position:absolute; left:24px; top:24px; } #jinLab span + span { left:calc(50% + 24px); }
+  @media (orientation:portrait) { #jinLab span { left:16px; top:44px; } #jinLab span + span { left:16px; top:calc(50% + 14px); } }
   #word { text-shadow:0 0 10px #0b0d12, 0 0 4px #0b0d12; position:fixed; left:0; right:0; bottom:9%; text-align:center; font-size:clamp(16px,5vmin,26px);
     letter-spacing:.2em; color:#e6ecf3; opacity:0; transition:opacity .6s; pointer-events:none; }
   #left { position:fixed; left:0; right:0; top:10px; text-align:center; font-size:13px; color:#6b7482; }
@@ -59,7 +62,8 @@
 </style>
 </head>
 <body>
-<div id="rev">rev26</div>
+<div id="rev">rev28</div>
+<div id="jinLab"><span>胸の呼吸</span><span>お腹の呼吸</span></div>
 <canvas id="cv"></canvas>
 <canvas id="cv3" style="display:none"></canvas>
 <div id="left"></div>
@@ -82,9 +86,12 @@
     <button data-f="jintai">人体模型</button>
   </div>
   <div id="jinBox" style="display:none">
-    <div class="pats" id="jinMoves"><button data-g="1">体操</button><button data-g="0">じっと</button></div>
+    <div class="pats" id="jinKinds"><button data-k="belly">お腹の呼吸</button><button data-k="chest">胸の呼吸</button><button data-k="compare">くらべる</button></div>
+    <div class="pats" id="jinMoves"><button data-g="big">体操</button><button data-g="mid">中間</button><button data-g="still">じっと</button></div>
     <div class="pats" id="jinViews"><button data-v="front">正面</button><button data-v="half">ななめ</button><button data-v="side">よこ</button></div>
+    <div class="pats" id="jinSizes"><button data-z="full">全身</button><button data-z="upper">上半身</button><button data-z="chest">胸まで</button></div>
     <div class="pats" id="jinShows"><button data-w="all">ぜんぶ</button><button data-w="both">骨とからだ</button><button data-w="bone">骨だけ</button><button data-w="body">からだだけ</button></div>
+    <div class="pats" id="jinOrg"><button data-o="0">臓器すける</button><button data-o="1">臓器くっきり</button></div>
   </div>
   <p class="sub" id="jinCredit" style="display:none;font-size:10px">BodyParts3D, © The Database Center for Life Science licensed under <a href="https://creativecommons.org/licenses/by/4.0/" style="color:inherit">CC Attribution 4.0 International</a> / 一部改変</p>
   <div class="tabs" id="tabs">
@@ -138,7 +145,7 @@
     long: "吐くほうを少し長く。楽に感じる人が多い",
     sigh: "鼻で吸って、少し吸い足して、口から長く吐く"
   };
-  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinGym:1, jinView:"half", jinShow:"all" };
+  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"mid", jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinKind:"belly" };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved) for (var k in st) if (k in saved) st[k] = saved[k]; }
   catch (e) { console.warn("前回の設定を読めませんでした", e); }
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch(e) { console.warn("設定を保存できませんでした", e); } }
@@ -210,7 +217,7 @@
     }
     var f = bl !== undefined && bl < 1 ? 0.10 + 0.90*bl : 1, el = $("cv3");
     el.style.transformOrigin = "50% 42%"; el.style.transform = (lrX || f < 1) ? "translateX(" + lrX + "px) scaleY(" + f + ")" : "";
-    jin.render(Math.max(0, Math.min(1, (s - MIN)/(MAX - MIN))), now, W, H, DPR, st.mode === "relax" && st.pat === "sigh", !!st.jinGym, st.jinShow);
+    jin.render(Math.max(0, Math.min(1, (s - MIN)/(MAX - MIN))), now, W, H, DPR, st.mode === "relax" && st.pat === "sigh", { big:1, mid:.45, still:0 }[st.jinMove] || 0, st.jinShow, st.jinSize, !!st.jinSolid, st.jinKind);
   }
   function draw(s, now, bl){
     if (st.flower === "jintai") { drawJintai(s, now, bl); return; }
@@ -1749,9 +1756,14 @@
     $("lrBox").style.display = (!mu && st.lr) ? "block" : "none";
     if (mu || st.flower !== "jintai") jinShow(false);
     $("jinBox").style.display = (!mu && st.flower === "jintai") ? "block" : "none";
-    document.querySelectorAll("#jinMoves button").forEach(function(b){ b.classList.toggle("sel", +b.dataset.g === st.jinGym); });
+    document.querySelectorAll("#jinMoves button").forEach(function(b){ b.classList.toggle("sel", b.dataset.g === st.jinMove); });
     document.querySelectorAll("#jinViews button").forEach(function(b){ b.classList.toggle("sel", b.dataset.v === st.jinView); });
     document.querySelectorAll("#jinShows button").forEach(function(b){ b.classList.toggle("sel", b.dataset.w === st.jinShow); });
+    document.querySelectorAll("#jinSizes button").forEach(function(b){ b.classList.toggle("sel", b.dataset.z === st.jinSize); });
+    document.querySelectorAll("#jinKinds button").forEach(function(b){ b.classList.toggle("sel", b.dataset.k === st.jinKind); });
+    $("jinLab").style.display = (!mu && st.flower === "jintai" && st.jinKind === "compare") ? "block" : "none";
+    $("jinMoves").style.display = st.jinKind === "compare" ? "none" : "";
+    document.querySelectorAll("#jinOrg button").forEach(function(b){ b.classList.toggle("sel", +b.dataset.o === st.jinSolid); });
     $("jinSw").style.display = (!mu && st.flower === "jintai") ? "" : "none";
     $("jinCredit").style.display = (!mu && st.flower === "jintai") ? "block" : "none";
     $("rateV").textContent = st.rate + "回/分";
@@ -1764,8 +1776,11 @@
     $("patDesc").style.whiteSpace = "pre-line";
   }
   document.querySelectorAll("#flowers button").forEach(function(b){ b.onclick = function(){ st.flower = b.dataset.f; save(); refresh(); }; });
-  document.querySelectorAll("#jinMoves button").forEach(function(b){ b.onclick = function(){ st.jinGym = +b.dataset.g; save(); refresh(); }; });
+  document.querySelectorAll("#jinMoves button").forEach(function(b){ b.onclick = function(){ st.jinMove = b.dataset.g; save(); refresh(); }; });
   document.querySelectorAll("#jinShows button").forEach(function(b){ b.onclick = function(){ st.jinShow = b.dataset.w; save(); refresh(); }; });
+  document.querySelectorAll("#jinSizes button").forEach(function(b){ b.onclick = function(){ st.jinSize = b.dataset.z; if (jin) jin.view.zoom = 1; save(); refresh(); }; });
+  document.querySelectorAll("#jinKinds button").forEach(function(b){ b.onclick = function(){ st.jinKind = b.dataset.k; if (st.jinKind === "compare") { st.jinView = "side"; if (st.jinSize === "chest") st.jinSize = "upper"; if (jin) { jin.view.zoom = 1; jin.turn(JIN_AZ.side); } } save(); refresh(); }; });
+  document.querySelectorAll("#jinOrg button").forEach(function(b){ b.onclick = function(){ st.jinSolid = +b.dataset.o; save(); refresh(); }; });
   $("jinSw").onclick = function(){ var W = ["all","both","bone","body"]; st.jinShow = W[(W.indexOf(st.jinShow) + 1) % 4]; save(); document.querySelectorAll("#jinShows button").forEach(function(b){ b.classList.toggle("sel", b.dataset.w === st.jinShow); }); };
   document.querySelectorAll("#jinViews button").forEach(function(b){ b.onclick = function(){ st.jinView = b.dataset.v; save(); refresh(); if (jin) jin.turn(JIN_AZ[st.jinView]); }; });
   document.querySelectorAll("#tabs button").forEach(function(b){ b.onclick = function(){ st.mode = b.dataset.m; save(); refresh(); resize(); }; });
