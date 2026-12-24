@@ -112,15 +112,15 @@
   <div id="model-select-wrap">
     <div class="model-select-label">使うAIモデルを選ぶ</div>
     <div class="model-cards">
-      <div class="model-card selected" data-model="birefnet_lite">
-        <div class="model-name">BiRefNet lite</div>
-        <span class="model-tag">商用OK</span><span class="model-tag">高精度・標準</span>
-        <div class="model-desc">髪や複雑な輪郭に強い。PC(WebGPU)約115MB / その他約224MB。ライセンスはMITで商用利用も可。PCなら迷わずこれ。スマホは軽いRMBGが現実的。</div>
-      </div>
-      <div class="model-card" data-model="rmbg">
+      <div class="model-card selected" data-model="rmbg">
         <div class="model-name">RMBG-1.4</div>
-        <span class="model-tag nc">非商用のみ</span><span class="model-tag">軽量・高速</span>
+        <span class="model-tag nc">非商用のみ</span><span class="model-tag">軽量・高速・標準</span>
         <div class="model-desc">PC約176MB / スマホ約44MB。速いが<b>商用利用は不可</b>(BRIA非商用ライセンス)。個人で楽しむ用。</div>
+      </div>
+      <div class="model-card" data-model="birefnet_lite">
+        <div class="model-name">BiRefNet lite</div>
+        <span class="model-tag">商用OK</span><span class="model-tag">高精度</span>
+        <div class="model-desc">髪や複雑な輪郭に強い。PC(WebGPU)約115MB / その他約224MB。ライセンスはMITで商用利用も可。PCでも処理に失敗することがあります。</div>
       </div>
       <div class="model-card" data-model="birefnet">
         <div class="model-name">BiRefNet</div>
@@ -153,7 +153,7 @@
   <div id="results"></div>
 
   <footer class="kobo">
-    標準モデル: BiRefNet lite（MITライセンス・商用可）／ RMBG-1.4 は BRIA 非商用ライセンスのため商売には使えません<br>
+    標準モデル: RMBG-1.4（BRIA 非商用ライセンスのため商売には使えません）／ BiRefNet lite・BiRefNet はMITライセンス・商用可<br>
     推論: Transformers.js（WebGPU対応・非対応環境はWASMに自動切替）／ 初回のみモデル取得のためインターネット接続が必要です<br>
     大きい画像は推論用に内部で縮小されますが、出力PNGは元の解像度（最大4096px）で生成されます。
   </footer>
@@ -163,7 +163,7 @@
 import { env, AutoModel, AutoProcessor, RawImage } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.3.3";
 import { isIOS, saveBlob, canvasToBlob, makeZip, handoffSend, detectBackend } from "./assets/common.js";
 
-const REV = "v2 rev4";
+const REV = "v2 rev5";
 document.getElementById("rev-badge").textContent = REV;
 
 env.allowLocalModels = false;
@@ -226,7 +226,7 @@ const MODELS = {
     dtype: { webgpu: "fp16", wasm: "fp32" },   // fp16:490MB / fp32:973MB
   },
 };
-let selectedModelKey = "birefnet_lite";
+let selectedModelKey = "rmbg";
 let activeModel = null;
 let modelLoading = false;   // 読み込み中のモデル切替事故を防ぐ
 
