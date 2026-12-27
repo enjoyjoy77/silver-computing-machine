@@ -168,14 +168,31 @@ window.JIN3D = function(canvas, D, T){
   }
   tube(1); tube(-1);
 
-  // ---- 空気の粒: 位置 = もとの位置 + 開き具合。吸うと奥へ、止めると止まり、吐くと戻る。5つに1つは大きくやわらかい、もや ----
+  // ---- 空気の粒: 5粒で1すじ(先頭+尾)。すじごとに出発の時がちがい、出発は5つの波。10すじに1つは大きくやわらかい、もや ----
+  // 吸う=顔の近くから鼻へ入り、肺で止まる / 吐く=肺から鼻の外へ遠く広がって、消える。吸い終わりと止めるあいだは外に1粒も無く、吐き終わりはどこにも無い
+  // 位置は開き具合と吸う/吐くだけで決まる。返すもの: flU=道のりの位置(-1は見えない) flA=濃さ
+  var flU = 0, flA = 0;
+  function flow(p, open, up){
+    var q = up ? open : 1 - open, D = up ? .26 : .24, t = (q - p.t0*(.92 - D) - p.k*.011)/D, lung = .81 + .17*p.e, tail = 1 - p.k*.17;
+    flU = -1; flA = 0;
+    if (up) {
+      if (t <= 0) return; t = Math.min(1, t); var u0 = uN*(.52 + .22*p.s);
+      flU = u0 + (lung - u0)*(1 - Math.pow(1 - t, 1.6)); flA = Math.min(1, t/.12)*(t < 1 ? tail : 1)*(1 - .55*Math.max(0, (t - .75)/.25)); return;
+    }
+    if (t <= 0) { flU = lung; flA = .45; return; } if (t >= 1) return;
+    flU = lung + (uN*(.02 + .30*p.s) - lung)*Math.pow(t, 1.25); flA = (.45 + .55*Math.min(1, t/.15))*tail*Math.min(1, (1 - t)/.22);
+  }
   var N = 3000, SEG = 200, lut = [], seed = 7;
   function rnd(){ seed = (seed*16807) % 2147483647; return seed/2147483647; }
   for (var i=0;i<pn[0];i++){
     var sx = i % 2 ? 1 : -1; lut.push([curve(NOSE, i, sx).getSpacedPoints(SEG), curve(MOUTH, i, sx).getSpacedPoints(SEG)]);
   }
   var L0 = curve(NOSE, 0, 1), uN = 0; while (uN < 1 && L0.getPointAt(uN).y < -205) uN += .005;          // 鼻の穴の位置(道のりの割合)
-  var P = []; for (i=0;i<N;i++) P.push({ p:Math.floor(rnd()*pn[0]) % pn[0], o:-1 + 2*(i + rnd())/N, th:rnd()*6.283, r:Math.sqrt(rnd()), z:.55 + .8*rnd(), mist:i % 5 === 0 });
+  var P = []; for (i=0;i<N;i++) P.push({ p:Math.floor(rnd()*pn[0]) % pn[0], o:-1 + 2*(i + rnd())/N, th:rnd()*6.283, r:Math.sqrt(rnd()), z:.55 + .8*rnd() });
+  P.forEach(function(p, i){
+    var k = i % 5, h = P[i-k]; p.k = k; p.mist = i % 50 < 5;
+    if (!k) { p.t0 = (Math.floor(rnd()*5) + .5*rnd())/4.5; p.e = rnd(); p.s = rnd(); } else ["p","th","r","z","t0","e","s"].forEach(function(n){ p[n] = h[n]; });
+  });
   var ap = new Float32Array(N*3), aa = new Float32Array(N), as = new Float32Array(N), ah = new Float32Array(N*3), ag = new T.BufferGeometry();
   ag.setAttribute("position", new T.BufferAttribute(ap, 3)); ag.setAttribute("a", new T.BufferAttribute(aa, 1)); ag.setAttribute("sz", new T.BufferAttribute(as, 1)); ag.setAttribute("aw", new T.BufferAttribute(ah, 3));
   var am = new T.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, blending:T.CustomBlending, blendSrc:T.SrcAlphaFactor, blendDst:T.OneFactor, blendSrcAlpha:T.OneFactor, blendDstAlpha:T.OneFactor,
@@ -282,15 +299,15 @@ window.JIN3D = function(canvas, D, T){
     U.gcol.value.copy(C); mats.skin.col.value.copy(SKIN).lerp(C, shown === "body" ? .08 + .30*open : .15 + .45*open);
     hm.uniforms.col.value.copy(C); hm.uniforms.a.value = .20 + .36*open;
     for (var i=0;i<N;i++){
-      var p = P[i], u = p.o + open, x = u*SEG, j = Math.floor(x), o = i*3;
+      var p = P[i]; flow(p, open, up); var u = flU, x = u*SEG, j = Math.floor(x), o = i*3;
       if (j < 0 || j >= SEG) { aa[i] = 0; continue; }
       var f = x - j, A = lut[p.p][0], B = lut[p.p][1], m = mouth, far = Math.max(0, 1 - u/uN), deep = Math.max(0, (u - .72)/.28);
-      var sp = p.r*(far > 0 ? 4 + 95*Math.pow(far, 1.25) : 4 + 26*deep), th = p.th + spin*(far > 0 ? 1 : .6) + far*2.2;        // 外ではゆるく渦を巻いて集まり、奥では肺に広がる
+      var sp = p.r*(far > 0 ? 4 + (up ? 70 : 85)*Math.pow(far, 1.25) : 4 + 26*deep), th = p.th + spin*(far > 0 ? 1 : .6) + far*.5;        // 外ではまっすぐ流れ、奥では肺に広がる
       var g = function(c){ var a = A[j][c] + (A[j+1][c] - A[j][c])*f; return m > .002 ? a + (B[j][c] + (B[j+1][c] - B[j][c])*f - a)*m : a; };
       ap[o] = g("x") + Math.cos(th)*sp; ap[o+1] = g("y") + deep*Math.sin(th*2)*14*p.r; ap[o+2] = g("z") + Math.sin(th)*sp;
       ah[o+2] = 1 - sst(uN + .06, uN + .12, u);                    // 鼻から外は、頭についていく
       as[i] = p.mist ? 32 + 120*far + 26*deep : 5 + 3.5*p.z + 3*far;
-      aa[i] = (p.mist ? .07 + .06*Math.min(1, far*3) + .05*deep : .62*p.z)*(far > 0 ? .32 + .68*sst(0, uN*.8, u) : .32 + .68*sst(.55, .8, u))*act*sst(0, .16, u)*Math.min(1, (1 - u)/.08);
+      aa[i] = (p.mist ? (far > 0 ? 0 : .07 + .05*deep) : .62*p.z)*(far > 0 ? .32 + .68*sst(0, uN*.8, u) : .32 + .68*sst(.55, .8, u))*act*flA*(1 - .78*sst(.62, .84, u))*Math.min(1, (1 - u)/.02);
     }
     ag.attributes.sz.needsUpdate = true; ag.attributes.aw.needsUpdate = true;
     ag.attributes.position.needsUpdate = true; ag.attributes.a.needsUpdate = true;
