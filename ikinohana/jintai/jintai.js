@@ -43,14 +43,14 @@ window.JIN3D = function(canvas, D, T){
     "}"].join("\n");
 
   var VS = FIELD + "\nvarying vec3 vN, vV, vP; varying float vA; void main(){ vP = position; vA = aw.y; vec3 p = mix(field(position), position, aw.y), n = normal; pose(position, p, n); vec4 m = modelViewMatrix*vec4(p,1.0); vN = normalMatrix*n; vV = -m.xyz; gl_Position = projectionMatrix*m; }";
-  var FS = "uniform vec3 col; uniform vec2 al; uniform float rim, cut, gk, b, low; uniform vec3 gcol, car; varying vec3 vN, vV, vP; varying float vA;" +
-    "void main(){ float k = 1.0 - cut*(1.0 - smoothstep(775.0, 860.0, vP.z)); if (k < 0.02) discard; vec3 n = normalize(vN), v = normalize(vV); if (dot(n,v) < 0.0) n = -n; float e = 1.0 - dot(n,v);" +
+  var FS = "uniform vec3 col; uniform vec2 al; uniform float fl, rim, cut, gk, b, low; uniform vec3 gcol, car; varying vec3 vN, vV, vP; varying float vA;" +
+    "void main(){ float k = 1.0 - cut*(1.0 - smoothstep(775.0, 860.0, vP.z)); if (k < 0.02) discard; vec3 v = normalize(vV), n = fl > 0.5 ? normalize(cross(dFdx(vV), dFdy(vV))) : normalize(vN); if (dot(n,v) < 0.0) n = -n; float e = 1.0 - dot(n,v);" +     // fl=1(ローポリ): 面ごとに平らな明るさ
     "float l = 0.34 + 0.62*max(0.0, dot(n, normalize(vec3(-0.35,0.65,0.7)))) + 0.16*max(0.0, dot(n, vec3(0.8,-0.2,0.5)));" +
     "float s = pow(max(0.0, dot(n, normalize(normalize(vec3(-0.35,0.65,0.7)) + v))), 32.0);" +
     "float t = vP.z > car.z ? 0.0 : length(vP - vec3(0.0, car.yz))/185.0, gl = gk*smoothstep(-0.05, 0.45, b*1.5 - t)*(1.0 - low*0.85*(1.0 - smoothstep(1160.0, 1260.0, vP.z)));" +
     "gl_FragColor = vec4(col*l + 0.12*s + col*rim*pow(e,2.5) + gcol*gl*(0.30 + 0.55*e), min(1.0, mix(al.x, al.y, pow(e, 2.0)) + 0.16*gl)*k); }";
 
-  var U = { b:{ value:0 }, M:{ value:[] }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 } };
+  var U = { b:{ value:0 }, M:{ value:[] }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 }, fl:{ value:0 } };
   for (var mi=0;mi<11;mi++) U.M.value.push(new T.Matrix4());
   ["qS","qE","qG"].forEach(function(n){ U[n].value = [new T.Vector4(1,0,0,0), new T.Vector4(1,0,0,0)]; });
   var scene = new T.Scene(), cam = new T.PerspectiveCamera(24, 1, 100, 9000); cam.up.set(0,0,1);
@@ -114,7 +114,7 @@ window.JIN3D = function(canvas, D, T){
     var clear = look[1][0] < 1;
     function mat(depthOnly){
       return new T.ShaderMaterial({ vertexShader:VS, fragmentShader:FS, transparent:clear, colorWrite:!depthOnly, side: clear ? T.FrontSide : T.DoubleSide,
-        uniforms:{ b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
+        uniforms:{ fl:U.fl, b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
     }
     [clear, false].forEach(function(pre, i){                    // すける物は、先に奥行きだけ描いて、いちばん手前の面だけを見せる
       if (i === 0 && !pre) return;
@@ -132,16 +132,25 @@ window.JIN3D = function(canvas, D, T){
       m.frustumCulled = false; m.renderOrder = 8; scene.add(m); parts.ghost = [m];
     }
   }
-  Object.keys(D.parts).forEach(function(n){
-    var q = D.parts[n], g = new T.BufferGeometry();
+  // 部品の形を作る。ローポリのデータ(D.low)は、皮ふの腕の効き(w)も持っている
+  function shape(q, n){
+    var g = new T.BufferGeometry();
     var xyz = toMM(b64(q.p, Int16Array));
     var sh = n === "diaphragm" ? .035 : /^(liver|stomach|gut|kidney)$/.test(n) ? .085 : 0;                               // 肋骨>横隔膜>内臓 の順に少しずつ内側へ(面が重なるとちらつき、突き抜けて見える)
     if (sh) for (var i=0;i<xyz.length;i+=3) { var q1 = 1 - sh*(n === "diaphragm" ? 1 : sst(960, 1090, xyz[i+2])); xyz[i] *= q1; xyz[i+1] = -112 + (xyz[i+1] + 112)*q1; if (n !== "diaphragm") xyz[i+2] -= 5*sst(1040, 1160, xyz[i+2]); }
     g.setAttribute("position", new T.BufferAttribute(xyz, 3));
     var ix = b64(q.i, q.big ? Uint32Array : Uint16Array); g.setIndex(new T.BufferAttribute(ix, 1)); g.computeVertexNormals();
-    g.setAttribute("aw", new T.BufferAttribute(armWeights(n, xyz, ix), 3));
-    add(g, n, LOOK[n]); if (n === "skin") addGhost(g);
-  });
+    g.setAttribute("aw", new T.BufferAttribute(q.w ? Float32Array.from(b64(q.w, Uint8Array), function(x){ return x/255; }) : armWeights(n, xyz, ix), 3));
+    return g;
+  }
+  var SH = {}, isLow = D.low ? 1 : 0; SH[isLow] = {}; U.fl.value = isLow;
+  Object.keys(D.parts).forEach(function(n){ var g = SH[isLow][n] = shape(D.parts[n], n); add(g, n, LOOK[n]); });
+  SH[isLow].ghost = D.ghost ? shape(D.ghost, "skin") : SH[isLow].skin; addGhost(SH[isLow].ghost);
+  // なめらか(0)とローポリ(1)の入れかえ。初めての形のときだけデータ d を使う
+  function setLow(low, d){
+    if (!SH[low]) { var s = {}; Object.keys(d.parts).forEach(function(n){ s[n] = shape(d.parts[n], n); }); s.ghost = d.ghost ? shape(d.ghost, "skin") : s.skin; SH[low] = s; }
+    Object.keys(SH[low]).forEach(function(n){ parts[n].forEach(function(m){ m.geometry = SH[low][n]; }); }); U.fl.value = low;
+  }
 
   // ---- 空気の通り道(鼻・口 → のど → 気管)。データに無いので自分で決めた線 ----
   var NOSE = [[95,-640,1330],[70,-520,1322],[40,-400,1345],[20,-315,1378],[13,-262,1408],[10,-228,1446],[8,-205,1474],[7,-188,1487],[8,-152,1490],[6,-120,1489],[2,-101,1474],[0,-95,1446],[0,-97,1416]];
@@ -272,7 +281,7 @@ window.JIN3D = function(canvas, D, T){
   function zoom(f){ view.zoom = Math.max(.7, Math.min(4, view.zoom*f)); }
 
   var shot = null, last = null, dir = 0, mouth = 0, wantMouth = 0, IN = new T.Color(.26,.78,1), OUT = new T.Color(1,.68,.46), REST = new T.Color(.42,.78,.82), SKIN = new T.Color(.62,.72,.86);
-  return { view:view, turn:function(az){ view.to = az; view.az = Math.atan2(Math.sin(view.az), Math.cos(view.az)); view.el = .06; },
+  return { view:view, setLow:setLow, hasLow:function(low){ return !!SH[low]; }, turn:function(az){ view.to = az; view.az = Math.atan2(Math.sin(view.az), Math.cos(view.az)); view.el = .06; },
     render:function(open, now, W, H, dpr, byMouth, gym, show, size, solid, kind){
     var both = kind === "compare"; if (both) gym = 0;
     var want = kind === "chest" ? 1 : 0; 

@@ -62,7 +62,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev31</div>
+<div id="rev">rev32</div>
 <div id="jinLab"><span>胸の呼吸</span><span>お腹の呼吸</span></div>
 <canvas id="cv"></canvas>
 <canvas id="cv3" style="display:none"></canvas>
@@ -92,6 +92,7 @@
     <div class="pats" id="jinSizes"><button data-z="full">全身</button><button data-z="upper">上半身</button><button data-z="chest">胸まで</button></div>
     <div class="pats" id="jinShows"><button data-w="all">ぜんぶ</button><button data-w="both">骨とからだ</button><button data-w="bone">骨だけ</button><button data-w="body">からだだけ</button></div>
     <div class="pats" id="jinOrg"><button data-o="0">臓器すける</button><button data-o="1">臓器くっきり</button></div>
+    <div class="pats" id="jinLows"><button data-l="0">なめらか</button><button data-l="1">ローポリ</button></div>
   </div>
   <p class="sub" id="jinCredit" style="display:none;font-size:10px">BodyParts3D, © The Database Center for Life Science licensed under <a href="https://creativecommons.org/licenses/by/4.0/" style="color:inherit">CC Attribution 4.0 International</a> / 一部改変</p>
   <div class="tabs" id="tabs">
@@ -145,7 +146,7 @@
     long: "吐くほうを少し長く。楽に感じる人が多い",
     sigh: "鼻で吸って、少し吸い足して、口から長く吐く"
   };
-  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"raise", jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinKind:"belly" };
+  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"raise", jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinLow:0, jinKind:"belly" };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved) for (var k in st) if (k in saved) st[k] = saved[k]; }
   catch (e) { console.warn("前回の設定を読めませんでした", e); }
   if (st.jinMove !== "still") st.jinMove = "raise";        // rev28 までの「体操」「中間」
@@ -190,14 +191,15 @@
   var lrX = 0;   // ひだりみぎ: 花を横にずらす量(画素)
   // ---- 人体模型(3D)。データが大きいので、選ばれたときだけ jintai フォルダから読みこむ ----
   var jin = null, jinState = 0, jinMsg = "";   // 0=まだ 1=読みこみ中 2=使える 3=だめ
+  var JIN_FILE = ["jintai_data.js", "jintai_low.js"];   // なめらか / ローポリ
   var JIN_AZ = { front:0, half:0.7, side:1.35 };
   function jinFail(m, e){ jinState = 3; jinMsg = m; console.error(m, e || ""); }
   function jinLoad(){
     jinState = 1; jinMsg = "よみこみ中…";
-    var files = ["three.min.js", "jintai_data.js", "jintai.js"];
+    var files = ["three.min.js", JIN_FILE[st.jinLow ? 1 : 0], "jintai.js"];
     (function next(){
       if (!files.length) {
-        try { jin = window.JIN3D($("cv3"), window.JINTAI, window.THREE); window.JINTAI = null; jinState = 2; jin.view.az = JIN_AZ[st.jinView]; }
+        try { jin = window.JIN3D($("cv3"), window.JINTAI, window.THREE); window.JINTAI = null; jinState = 2; jin.view.az = JIN_AZ[st.jinView]; jinShape(); }
         catch(e) { jinFail("この画面では3Dを表示できませんでした。ほかの種類を選んでください。", e); }
         return;
       }
@@ -205,6 +207,15 @@
       el.onerror = function(){ jinFail("人体模型のファイル(jintai/" + f + ")を読みこめませんでした。ページを開き直してください。"); };
       document.head.appendChild(el);
     })();
+  }
+  // なめらか/ローポリを、選んだほうにそろえる(まだ無いデータは読んでから)
+  function jinShape(){
+    var low = st.jinLow ? 1 : 0; if (jinState !== 2) return;
+    if (jin.hasLow(low)) { jin.setLow(low); return; }
+    var el = document.createElement("script"); el.src = "jintai/" + JIN_FILE[low];
+    el.onload = function(){ var d = window.JINTAI; window.JINTAI = null; if (d && !jin.hasLow(d.low ? 1 : 0)) jin.setLow(d.low ? 1 : 0, d); jinShape(); };
+    el.onerror = function(){ st.jinLow = 1 - low; save(); refresh(); alert("人体模型のファイル(jintai/" + JIN_FILE[low] + ")を読みこめませんでした。ページを開き直してから、もう一度選んでください。"); };
+    document.head.appendChild(el);
   }
   function jinShow(on){ var d = on && jinState === 2 ? "block" : "none"; if ($("cv3").style.display !== d) $("cv3").style.display = d; }
   function drawJintai(s, now, bl){
@@ -1763,6 +1774,7 @@
     document.querySelectorAll("#jinKinds button").forEach(function(b){ b.classList.toggle("sel", b.dataset.k === st.jinKind); });
     $("jinLab").style.display = (!mu && st.flower === "jintai" && st.jinKind === "compare") ? "block" : "none";
     $("jinMoves").style.display = st.jinKind === "compare" ? "none" : "";
+    document.querySelectorAll("#jinLows button").forEach(function(b){ b.classList.toggle("sel", +b.dataset.l === st.jinLow); });
     document.querySelectorAll("#jinOrg button").forEach(function(b){ b.classList.toggle("sel", +b.dataset.o === st.jinSolid); });
     $("jinSw").style.display = (!mu && st.flower === "jintai") ? "" : "none";
     $("jinCredit").style.display = (!mu && st.flower === "jintai") ? "block" : "none";
@@ -1780,6 +1792,7 @@
   document.querySelectorAll("#jinShows button").forEach(function(b){ b.onclick = function(){ st.jinShow = b.dataset.w; save(); refresh(); }; });
   document.querySelectorAll("#jinSizes button").forEach(function(b){ b.onclick = function(){ st.jinSize = b.dataset.z; if (jin) jin.view.zoom = 1; save(); refresh(); }; });
   document.querySelectorAll("#jinKinds button").forEach(function(b){ b.onclick = function(){ st.jinKind = b.dataset.k; if (st.jinKind === "compare") { st.jinView = "side"; if (st.jinSize === "chest") st.jinSize = "upper"; if (jin) { jin.view.zoom = 1; jin.turn(JIN_AZ.side); } } save(); refresh(); }; });
+  document.querySelectorAll("#jinLows button").forEach(function(b){ b.onclick = function(){ st.jinLow = +b.dataset.l; save(); refresh(); jinShape(); }; });
   document.querySelectorAll("#jinOrg button").forEach(function(b){ b.onclick = function(){ st.jinSolid = +b.dataset.o; save(); refresh(); }; });
   $("jinSw").onclick = function(){ var W = ["all","both","bone","body"]; st.jinShow = W[(W.indexOf(st.jinShow) + 1) % 4]; save(); document.querySelectorAll("#jinShows button").forEach(function(b){ b.classList.toggle("sel", b.dataset.w === st.jinShow); }); };
   document.querySelectorAll("#jinViews button").forEach(function(b){ b.onclick = function(){ st.jinView = b.dataset.v; save(); refresh(); if (jin) jin.turn(JIN_AZ[st.jinView]); }; });
