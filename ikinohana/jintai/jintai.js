@@ -306,8 +306,8 @@ window.JIN3D = function(canvas, D, T){
       var g = function(c){ var a = A[j][c] + (A[j+1][c] - A[j][c])*f; return m > .002 ? a + (B[j][c] + (B[j+1][c] - B[j][c])*f - a)*m : a; };
       ap[o] = g("x") + Math.cos(th)*sp; ap[o+1] = g("y") + deep*Math.sin(th*2)*14*p.r; ap[o+2] = g("z") + Math.sin(th)*sp;
       ah[o+2] = 1 - sst(uN + .06, uN + .12, u);                    // 鼻から外は、頭についていく
-      as[i] = p.mist ? 32 + 120*far + 26*deep : 5 + 3.5*p.z + 3*far;
-      aa[i] = (p.mist ? (far > 0 ? 0 : .07 + .05*deep) : .62*p.z)*(far > 0 ? .32 + .68*sst(0, uN*.8, u) : .32 + .68*sst(.55, .8, u))*act*flA*(1 - .78*sst(.62, .84, u))*Math.min(1, (1 - u)/.02);
+      as[i] = p.mist ? 36 + 70*far + 26*deep : 7 + 4.5*p.z + 4*far;
+      aa[i] = (p.mist ? (far > 0 ? .20 : .11 + .05*deep) : 1.15*p.z)*(far > 0 ? .60 + .40*sst(0, uN*.8, u) : .55 + .45*sst(.55, .8, u))*act*flA*(1 - .80*sst(.62, .84, u))*Math.min(1, (1 - u)/.02);
     }
     ag.attributes.sz.needsUpdate = true; ag.attributes.aw.needsUpdate = true;
     ag.attributes.position.needsUpdate = true; ag.attributes.a.needsUpdate = true;
