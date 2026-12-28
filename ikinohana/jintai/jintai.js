@@ -25,9 +25,18 @@ window.JIN3D = function(canvas, D, T){
     "  return p + b*k*d;",
     "}",
     // ---- 骨組み: ひじ→肩→肩甲骨→背骨11段(首をふくむ)の順に曲げる。aw = (肩甲骨, 肩, ひじ) の効き ----
-    "uniform mat4 M[11]; uniform vec4 qS[2], qE[2], qG[2]; uniform float fix; attribute vec3 aw;",
+    "uniform mat4 M[11], Lg[8]; uniform vec4 qS[2], qE[2], qG[2]; uniform vec2 qP; uniform float fix; attribute vec3 aw;",   // Lg = 左(もも・すね・足・つま先)、右(同じ)。qP = 手のひらを内へ回す角度
     "vec3 rot(vec4 a, float w, vec3 p){ float t = a.w*w, c = cos(t); return p*c + cross(a.xyz, p)*sin(t) + a.xyz*dot(a.xyz, p)*(1.0 - c); }",   // a = 軸と角度
+    "mat4 leg(vec3 r, float hip, mat4 up){",                                       // 脚: 股・ひざ・足首・つま先の順になじませる
+    "  int o = r.x < 0.0 ? 4 : 0; float k = 1.0 - smoothstep(330.0, 446.0, r.z), a = 1.0 - smoothstep(-20.0, 62.0, r.z), t = (1.0 - smoothstep(-201.0, -177.0, r.y))*step(r.z, 20.0);",
+    "  mat4 q = Lg[o]*(1.0 - k) + Lg[o+1]*k; q = q*(1.0 - a) + (Lg[o+2]*(1.0 - t) + Lg[o+3]*t)*a; return up*(1.0 - hip) + q*hip;",
+    "}",
     "void pose(vec3 r, inout vec3 p, inout vec3 n){",
+    "  if (aw.x < -0.5) { mat4 q = Lg[int(aw.z + 0.5) + (r.x < 0.0 ? 4 : 0)]; p = (q*vec4(p, 1.0)).xyz; n = mat3(q)*n; return; }",       // 脚の骨: 1つの骨は1つの動き
+    "  if (aw.z > 0.0 && aw.x > 0.0) {",
+    "    float sp = r.x < 0.0 ? -1.0 : 1.0; vec4 T = vec4(normalize(vec3(42.0*sp, -49.0, -238.0)), sp*(r.x < 0.0 ? qP.y : qP.x)); float w = aw.z*(1.0 - smoothstep(815.0, 1035.0, r.z)); vec3 e = vec3(208.0*sp, -69.0, 1041.0);",
+    "    p = e + rot(T, w, p - e); n = rot(T, w, n);",
+    "  }",
     "  if (aw.x > 0.0) {",
     "    float sd = r.x < 0.0 ? -1.0 : 1.0; vec4 S = r.x < 0.0 ? qS[1] : qS[0], E = r.x < 0.0 ? qE[1] : qE[0], G = r.x < 0.0 ? qG[1] : qG[0];",
     "    vec3 e = vec3(208.0*sd, -69.0, 1041.0), h = vec3(163.0*sd, -79.0, 1315.0), c = vec3(18.0*sd, -138.0, 1325.0);",
@@ -39,6 +48,7 @@ window.JIN3D = function(canvas, D, T){
     "  float l = clamp((z - 952.5)/55.0, 0.0, 10.0);",
     "  l = mix(l, 6.6, max(aw.x, aw.y)); if (fix >= 0.0) l = fix; if (fix < -1.5) l = mix(l, 10.0, aw.z);",
     "  int i = int(min(9.0, floor(l))); float f = l - float(i); mat4 m = M[i]*(1.0 - f) + M[i+1]*f;",
+    "  if (fix < 0.0 && aw.y < 0.5 && r.z < 960.0) { float c = 775.0 + 0.62*abs(r.x); m = leg(r, 1.0 - smoothstep(c - 75.0, c + 60.0, r.z), m); }",       // 皮ふは、ももの付け根のななめの線でなじませる
     "  p = (m*vec4(p, 1.0)).xyz; n = mat3(m)*n;",
     "}"].join("\n");
 
@@ -50,11 +60,12 @@ window.JIN3D = function(canvas, D, T){
     "float t = vP.z > car.z ? 0.0 : length(vP - vec3(0.0, car.yz))/185.0, gl = gk*smoothstep(-0.05, 0.45, b*1.5 - t)*(1.0 - low*0.85*(1.0 - smoothstep(1160.0, 1260.0, vP.z)));" +
     "gl_FragColor = vec4(col*l + 0.12*s + col*rim*pow(e,2.5) + gcol*gl*(0.30 + 0.55*e), min(1.0, mix(al.x, al.y, pow(e, 2.0)) + 0.16*gl)*k); }";
 
-  var U = { b:{ value:0 }, M:{ value:[] }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 }, fl:{ value:0 } };
+  var U = { b:{ value:0 }, M:{ value:[] }, Lg:{ value:[] }, qP:{ value:new T.Vector2() }, ln:{ value:new T.Vector2() }, lcol:{ value:new T.Color() }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 }, fl:{ value:0 } };
   for (var mi=0;mi<11;mi++) U.M.value.push(new T.Matrix4());
+  for (mi=0;mi<8;mi++) U.Lg.value.push(new T.Matrix4());
   ["qS","qE","qG"].forEach(function(n){ U[n].value = [new T.Vector4(1,0,0,0), new T.Vector4(1,0,0,0)]; });
   var scene = new T.Scene(), cam = new T.PerspectiveCamera(24, 1, 100, 9000); cam.up.set(0,0,1);
-  var gl = new T.WebGLRenderer({ canvas:canvas, antialias:true, alpha:true });
+  var gl = new T.WebGLRenderer({ canvas:canvas, antialias:true, alpha:true, stencil:true });
   gl.outputColorSpace = T.LinearSRGBColorSpace; gl.setClearColor(0x000000, 0);
 
   // 名前: [色, うすさ(正面, ふち), 呼吸で動くか, 描く順, 骨組みの固定段, 息の光の強さ]
@@ -89,6 +100,7 @@ window.JIN3D = function(canvas, D, T){
     var n = xyz.length/3, w = new Float32Array(n*3), i;
     var solid = { humerus:[1,1,0], forearm:[1,1,1], girdle:[1,0,0] }[name];
     if (solid) for (i=0;i<n;i++) w.set(solid, i*3);
+    if (name === "leg") legBones(xyz, idx, w);
     if (name !== "skin") return w;
     var gap = [[640,185],[740,190],[820,193],[860,186],[900,176],[940,170],[980,159],[1020,155],[1060,158],[1105,157],[1200,147],[1238,142]], s = new Float32Array(n), g = new Float32Array(n);
     for (i=0;i<n;i++) {
@@ -110,11 +122,19 @@ window.JIN3D = function(canvas, D, T){
     for (i=0;i<n;i++) { w[i*3] = Math.max(g[i], s[i]); w[i*3+1] = s[i]; w[i*3+2] = xyz[i*3+2] < 1100 && s[i] > .5 ? 1 - sst(1010, 1075, xyz[i*3+2]) : 0; }
     return w;
   }
+  // 脚の骨を、つながったかたまりごとに もも0・すね1・足2・つま先3 へ分ける
+  function legBones(xyz, idx, w){
+    var n = xyz.length/3, r = new Int32Array(n), i, lo = {}; for (i=0;i<n;i++) r[i] = i;
+    function f(a){ while (r[a] !== a) a = r[a] = r[r[a]]; return a; }
+    for (i=0;i<idx.length;i+=3) { r[f(idx[i])] = f(idx[i+1]); r[f(idx[i+1])] = f(idx[i+2]); }
+    for (i=0;i<n;i++) { var a = f(i), q = lo[a] = lo[a] || [1e9, -1e9, 1e9, -1e9]; q[0] = Math.min(q[0], xyz[i*3+2]); q[1] = Math.max(q[1], xyz[i*3+2]); q[2] = Math.min(q[2], xyz[i*3+1]); q[3] = Math.max(q[3], xyz[i*3+1]); }
+    for (i=0;i<n;i++) { q = lo[f(i)]; w.set([-1, 0, q[0] > 340 ? 0 : q[1] > 200 ? 1 : q[3] < -160 && q[1] < -50 ? 3 : 2], i*3); }
+  }
   function add(geo, name, look){
     var clear = look[1][0] < 1;
     function mat(depthOnly){
       return new T.ShaderMaterial({ vertexShader:VS, fragmentShader:FS, transparent:clear, colorWrite:!depthOnly, side: clear ? T.FrontSide : T.DoubleSide,
-        uniforms:{ fl:U.fl, b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
+        uniforms:{ fl:U.fl, b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
     }
     [clear, false].forEach(function(pre, i){                    // すける物は、先に奥行きだけ描いて、いちばん手前の面だけを見せる
       if (i === 0 && !pre) return;
@@ -128,8 +148,17 @@ window.JIN3D = function(canvas, D, T){
     {                                                               // 奥行きは書かない(書くと本物の体の輪郭や肋骨が消える)
       var m = new T.Mesh(geo, new T.ShaderMaterial({ vertexShader:VS, transparent:true, depthTest:false, depthWrite:false,
         fragmentShader:"uniform float cut, ga; varying vec3 vN, vV, vP; varying float vA; void main(){ float e = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(1.0, 0.95, 0.82, ga*smoothstep(0.74, 0.97, e)*(1.0 - vA)*smoothstep(870.0, 930.0, vP.z)*(1.0 - smoothstep(1330.0, 1400.0, vP.z))); }",
-        uniforms:{ b:{ value:0 }, k:{ value:0 }, br:U.br, cut:U.cut, ga:U.ga, M:U.M, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-1 } } }));
+        uniforms:{ b:{ value:0 }, k:{ value:0 }, br:U.br, cut:U.cut, ga:U.ga, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-1 } } }));
       m.frustumCulled = false; m.renderOrder = 8; scene.add(m); parts.ghost = [m];
+    }
+  }
+  // 輪郭だけ: 体の形を型ぬき(ステンシル)に写し、少しずつ8方向へずらした体を、型の外だけに塗る
+  function addLine(geo, skull){                                    // i=-2 は頭がい骨(皮ふの目の抜けをふさぐ)
+    parts.line = []; for (var i=-2;i<8;i++) {
+      var m = new T.Mesh(i < -1 ? skull : geo, new T.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, side:T.DoubleSide, colorWrite:i >= 0, stencilWrite:true, stencilRef:1, stencilFunc:i < 0 ? T.AlwaysStencilFunc : T.NotEqualStencilFunc, stencilZPass:i < 0 ? T.ReplaceStencilOp : T.KeepStencilOp,
+        vertexShader:VS.replace("void main(){", "uniform vec2 ln, dr; void main(){").replace(/}\s*$/, " gl_Position.xy += ln*dr*gl_Position.w; }"), fragmentShader:"uniform vec3 lcol; void main(){ gl_FragColor = vec4(lcol, 1.0); }",
+        uniforms:{ b:U.b, k:{ value:1 }, br:U.br, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:i < -1 ? 10 : -1 }, ln:U.ln, lcol:U.lcol, dr:{ value:new T.Vector2(i < 0 ? 0 : Math.cos(i*Math.PI/4), i < 0 ? 0 : Math.sin(i*Math.PI/4)) } } }));
+      m.frustumCulled = false; m.renderOrder = i < 0 ? 6 : 7; scene.add(m); parts.line.push(m);
     }
   }
   // 部品の形を作る。ローポリのデータ(D.low)は、皮ふの腕の効き(w)も持っている
@@ -145,11 +174,11 @@ window.JIN3D = function(canvas, D, T){
   }
   var SH = {}, isLow = D.low ? 1 : 0; SH[isLow] = {}; U.fl.value = isLow;
   Object.keys(D.parts).forEach(function(n){ var g = SH[isLow][n] = shape(D.parts[n], n); add(g, n, LOOK[n]); });
-  SH[isLow].ghost = D.ghost ? shape(D.ghost, "skin") : SH[isLow].skin; addGhost(SH[isLow].ghost);
+  SH[isLow].ghost = D.ghost ? shape(D.ghost, "skin") : SH[isLow].skin; addGhost(SH[isLow].ghost); addLine(SH[isLow].skin, SH[isLow].skull);
   // なめらか(0)とローポリ(1)の入れかえ。初めての形のときだけデータ d を使う
   function setLow(low, d){
     if (!SH[low]) { var s = {}; Object.keys(d.parts).forEach(function(n){ s[n] = shape(d.parts[n], n); }); s.ghost = d.ghost ? shape(d.ghost, "skin") : s.skin; SH[low] = s; }
-    Object.keys(SH[low]).forEach(function(n){ parts[n].forEach(function(m){ m.geometry = SH[low][n]; }); }); U.fl.value = low;
+    Object.keys(SH[low]).forEach(function(n){ parts[n].forEach(function(m){ m.geometry = SH[low][n]; }); }); parts.line.forEach(function(m, i){ m.geometry = i ? SH[low].skin : SH[low].skull; }); U.fl.value = low;
   }
 
   // ---- 空気の通り道(鼻・口 → のど → 気管)。データに無いので自分で決めた線 ----
@@ -205,7 +234,7 @@ window.JIN3D = function(canvas, D, T){
   var ap = new Float32Array(N*3), aa = new Float32Array(N), as = new Float32Array(N), ah = new Float32Array(N*3), ag = new T.BufferGeometry();
   ag.setAttribute("position", new T.BufferAttribute(ap, 3)); ag.setAttribute("a", new T.BufferAttribute(aa, 1)); ag.setAttribute("sz", new T.BufferAttribute(as, 1)); ag.setAttribute("aw", new T.BufferAttribute(ah, 3));
   var am = new T.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, blending:T.CustomBlending, blendSrc:T.SrcAlphaFactor, blendDst:T.OneFactor, blendSrcAlpha:T.OneFactor, blendDstAlpha:T.OneFactor,
-    uniforms:{ b:U.b, M:U.M, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-2 }, k:{ value:1 }, br:U.br, col:{ value:new T.Color() }, px:{ value:1 } },
+    uniforms:{ b:U.b, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-2 }, k:{ value:1 }, br:U.br, col:{ value:new T.Color() }, px:{ value:1 } },
     vertexShader:FIELD + "\nattribute float a, sz; uniform float px; varying float vA, vS; void main(){ vec3 p = field(position), n = vec3(0.0); pose(vec3(0.0, position.yz), p, n); vec4 m = modelViewMatrix*vec4(p,1.0); vA = a; vS = sz; gl_Position = projectionMatrix*m; gl_PointSize = px*sz/-m.z; }",
     fragmentShader:"uniform vec3 col; varying float vA, vS; void main(){ float d = length(gl_PointCoord - .5)*2.0; float g = pow(max(0.0, 1.0 - d), 1.7); gl_FragColor = vec4(mix(col, vec3(1.0), vS > 14.0 ? 0.0 : g*.18), g*vA); }" });
   var air = new T.Points(ag, am); air.frustumCulled = false; air.renderOrder = 9; scene.add(air);
@@ -242,13 +271,57 @@ window.JIN3D = function(canvas, D, T){
       U.M.value[i+1].copy(U.M.value[i]).multiply(m1).multiply(m2);
     }
   }
-  // 表示の切りかえ: all=ぜんぶ / both=骨とからだ / bone=骨だけ / body=からだだけ
+  // ---- ラジオ体操: taiso.js の数字の表から、骨盤・背骨・腕・脚を決める。足は床の位置を先に決め、ひざと股はそこから逆算する ----
+  var HIP = [87,-76,811], KNEE = [73,-82,384], ANK = [72,-72,-12], BALL = [112,-182,-58], Z = new T.Vector3(0,0,1), L1 = Math.hypot(14,6,427), L2 = Math.hypot(1,10,396), BEND = [1.75,1.6,1.4,1.1,.6,.35,.2];
+  function V3(a, s){ return new T.Vector3(a[0]*s, a[1], a[2]); }
+  function basis(o, along, pole){ var a = along.clone().normalize(), b = pole.clone().addScaledVector(a, -pole.dot(a)).normalize(), c = new T.Vector3().crossVectors(a, b); return new T.Matrix4().makeBasis(a, b, c).setPosition(o); }
+  function armQ(h, a, t){ return Q(Z, -h).multiply(Q(Y, -a)).multiply(Q(Z, -t)); }
+  function poseTaiso(p){
+    var W = new T.Matrix4(), i, s, a = {}, H0 = new T.Vector3(0, HIP[1], HIP[2]);
+    // 足: 床の上の場所(かかとを上げると、指のつけ根を軸に足首が上がる)
+    var ft = [1,-1].map(function(s){
+      var out = s > 0 ? p.fL : p.fR, d = new T.Vector3(.42*s, -.91, 0), ax = new T.Vector3().crossVectors(d, Z).normalize(), at = new T.Vector3(out*s, 0, p.hop), ball = V3(BALL, s), q = new T.Quaternion().setFromAxisAngle(ax, -p.hl*R);
+      var F = new T.Matrix4().makeRotationFromQuaternion(q), b = ball.clone().add(at); F.setPosition(b.clone().sub(ball.clone().applyQuaternion(q)));
+      var fly = Math.min(1, p.hop/25), TO = new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().slerp(q, fly)); TO.setPosition(b.clone().sub(ball.clone().applyQuaternion(new T.Quaternion().slerp(q, fly))));
+      return { F:F, TO:TO, A:V3(ANK, s).applyMatrix4(F), d:d.applyAxisAngle(Z, p.ko*s*R) };
+    });
+    // 骨盤: 向きを決め、両足が床に届く高さまで下げる
+    var q = Q(Z, p.yaw).multiply(Q(Y, p.sid)).multiply(Q(X, p.pit)), low = 1e9;
+    [1,-1].forEach(function(s, i){ var h = V3(HIP, s).sub(H0).applyQuaternion(q).add(H0), dx = h.x + p.x - ft[i].A.x, dy = h.y + p.y - ft[i].A.y, r = (L1 + L2)*.9985; low = Math.min(low, ft[i].A.z + Math.sqrt(Math.max(1, r*r - dx*dx - dy*dy)) - h.z); });
+    W.makeRotationFromQuaternion(q); W.setPosition(H0.clone().sub(H0.clone().applyQuaternion(q)).add(new T.Vector3(p.x, p.y, low - p.kn)));
+    U.M.value[0].copy(W);
+    for (i=0;i<10;i++) {
+      var sp = i < 7, k = sp ? BEND[i]/7 : 1/3, v = PIV[i];
+      m1.makeRotationFromEuler(eu.set((sp ? p.sf : p.nf)*k*R, (sp ? p.ss : p.ns)/(sp ? 7 : 3)*R, (sp ? p.st : p.nt)/(sp ? 7 : 3)*R)); m1.setPosition(0, v[0], v[1]); m2.makeTranslation(0, -v[0], -v[1]);
+      U.M.value[i+1].copy(U.M.value[i]).multiply(m1).multiply(m2);
+    }
+    // 腕: aim があれば、両腕をその向き(部屋から見た向き)へそろえる
+    var inv = p.aim ? new T.Quaternion().setFromRotationMatrix(U.M.value[7]).invert() : null;
+    [["L",1],["R",-1]].forEach(function(c){
+      var n = c[0], h = p[n+"h"], b = p[n+"a"];
+      if (inv) { var d = new T.Vector3(p.aim[0], p.aim[1], p.aim[2]).normalize().applyQuaternion(inv); d.x *= c[1]; var kk = p.aimK === undefined ? 1 : p.aimK, h2 = Math.atan2(-d.y, d.x)/R, b2 = Math.acos(Math.max(-1, Math.min(1, -d.z)))/R; if (h2 < -100) h2 += 360; h += (Math.max(-40, Math.min(160, h2)) - h)*kk; b += (b2 - b)*kk; }
+      a["g"+n] = p.g + 9*sst(80, 170, b); a[n] = Q(Y, a["g"+n]).multiply(armQ(h, b, p[n+"t"]));      // 腕の角度は胸から見た向き。肩が上がる分は差し引く
+    });
+    axis(U.qS.value[0], a.L); axis(U.qS.value[1], new T.Quaternion(a.R.x, -a.R.y, -a.R.z, a.R.w));
+    U.qE.value[0].set(1,0,0,-p.Le*R); U.qE.value[1].set(1,0,0,-p.Re*R); U.qG.value[0].set(0,1,0,-a.gL*R); U.qG.value[1].set(0,1,0,a.gR*R); U.qP.value.set(p.Lp*R, p.Rp*R);
+    // 脚: 股と足首の間に、ひざを置く
+    [1,-1].forEach(function(s, i){
+      var h = V3(HIP, s).applyMatrix4(W), A = ft[i].A, u = A.clone().sub(h), D = Math.min(u.length(), (L1 + L2)*.9995), x = (L1*L1 - L2*L2 + D*D)/(2*D), y = Math.sqrt(Math.max(0, L1*L1 - x*x)); u.normalize();
+      var pole = ft[i].d.clone(); pole.addScaledVector(u, -pole.dot(u)).normalize();
+      var kn = h.clone().addScaledVector(u, x).addScaledVector(pole, y), r0 = new T.Vector3(.3*s, -1, 0), h0 = V3(HIP, s), k0 = V3(KNEE, s), a0 = V3(ANK, s), o = i*4;
+      U.Lg.value[o].copy(basis(h, kn.clone().sub(h), pole)).multiply(basis(h0, k0.clone().sub(h0), r0).invert());
+      U.Lg.value[o+1].copy(basis(kn, A.clone().sub(kn), pole)).multiply(basis(k0, a0.clone().sub(k0), r0).invert());
+      U.Lg.value[o+2].copy(ft[i].F); U.Lg.value[o+3].copy(ft[i].TO);
+    });
+  }
+  function legsRest(){ U.M.value[0].identity(); U.Lg.value.forEach(function(m){ m.identity(); }); U.qP.value.set(0, 0); }
+  // 表示の切りかえ: all=ぜんぶ / both=骨とからだ / bone=骨だけ / body=からだだけ / line=輪郭だけ
   var BONE = /^(spine|pelvis|leg|humerus|forearm|girdle|rib|jaw|skull)$/, ORGAN = /^(kidney|heart|bladder|stomach|liver|gut|diaphragm)$/, shown = "", clearNow = null;
   function setShow(w, clear){
     if (w === shown && clear === clearNow) return; shown = w; clearNow = clear;
     Object.keys(mats).forEach(function(n){ if (ORGAN.test(n)) { var a = LOOK[n][1]; mats[n].al.value.set(clear ? a[0] : 1, clear ? a[1] : 1); mats[n].rim.value = clear ? .45 : .25; } });
     Object.keys(parts).forEach(function(n){
-      var on = n === "ghost" ? w === "all" || w === "both" : w === "all" ? n !== "skull" : n === "skin" ? w !== "bone" : BONE.test(n) && w !== "body";
+      var on = w === "line" || n === "line" ? w === "line" && n === "line" : n === "ghost" ? w === "all" || w === "both" : w === "all" ? n !== "skull" : n === "skin" ? w !== "bone" : BONE.test(n) && w !== "body";
       parts[n].forEach(function(m){ m.userData.on = on; });
     });
     var solid = w === "both" || w === "bone";
@@ -282,8 +355,11 @@ window.JIN3D = function(canvas, D, T){
 
   var shot = null, last = null, dir = 0, mouth = 0, wantMouth = 0, IN = new T.Color(.26,.78,1), OUT = new T.Color(1,.68,.46), REST = new T.Color(.42,.78,.82), SKIN = new T.Color(.62,.72,.86);
   return { view:view, setLow:setLow, hasLow:function(low){ return !!SH[low]; }, turn:function(az){ view.to = az; view.az = Math.atan2(Math.sin(view.az), Math.cos(view.az)); view.el = .06; },
+    uni:U,
+    // gym: 偽=じっと / 真=中間(深呼吸) / 姿勢の表(taiso.js の at)=ラジオ体操
     render:function(open, now, W, H, dpr, byMouth, gym, show, size, solid, kind){
-    var both = kind === "compare"; if (both) gym = 0;
+    var ts = gym && typeof gym === "object" ? gym : null; if (ts) open = ts.b;
+    var both = kind === "compare"; if (both) { gym = 0; ts = null; }
     var want = kind === "chest" ? 1 : 0; 
     setShow(show || "all", !solid);
     var dt = last ? Math.min(.2, Math.max(0, (now - last[1])/1000)) : 0, vel = last && dt > 0 ? (open - last[0])/dt : 0;
@@ -295,16 +371,16 @@ window.JIN3D = function(canvas, D, T){
     kindNow = kindNow === null || !dt ? want : kindNow + (want - kindNow)*(1 - Math.exp(-dt*3));
     if (up && open > .985) up = false; else if (!up && open < .015) up = true;
     var pose0 = gym ? raise(open, up) : still(open);
-    pose0.g += 7*open*(both ? 0 : kindNow); setPose(pose0);          // 胸の呼吸は肩も上がる
+    pose0.g += 7*open*(both ? 0 : kindNow); if (ts) poseTaiso(ts); else { legsRest(); setPose(pose0); }          // 胸の呼吸は肩も上がる
     frame = dt ? frame + ((gym ? 1 : 0) - frame)*(1 - Math.exp(-dt*4)) : (gym ? 1 : 0);
     U.cut.value = shown === "all" ? 1 - frame : 0; Object.keys(parts).forEach(function(n){ parts[n].forEach(function(m){ m.visible = m.userData.on; }); }); if (!gym && shown === "all") limbs.forEach(function(m){ m.visible = false; });
     if (view.to !== null) { view.az += (view.to - view.az)*(1 - Math.exp(-dt*5)); if (Math.abs(view.to - view.az) < .002) view.to = null; }
     // 横隔膜: 縮んで働いている(吸う・止める)ときは明るい赤、ゆるむ(吐く)と淡い色
     var ten = open*(dir < 0 ? 1 + .75*dir : 1);
-    U.ga.value = .85*sst(.08, .5, open);
+    U.ga.value = ts ? 0 : .85*sst(.08, .5, open);                    // 体操では消す(腕を上げたわきの皮ふが白く光ってしまうため)
     mats.lung.col.value.setRGB(.90 + .06*open, .50 + .16*open, .56 + .18*open);
     var go = Math.min(1, Math.abs(dir)*1.4), C = am.uniforms.col.value, act = .5 + .5*go, spin = now*.00035;
-    C.copy(REST).lerp(dir > 0 ? IN : OUT, go);
+    C.copy(REST).lerp(dir > 0 ? IN : OUT, go); U.lcol.value.copy(SKIN).lerp(C, .35);
     U.gcol.value.copy(C); mats.skin.col.value.copy(SKIN).lerp(C, shown === "body" ? .08 + .30*open : .15 + .45*open);
     hm.uniforms.col.value.copy(C); hm.uniforms.a.value = .20 + .36*open;
     for (var i=0;i<N;i++){
@@ -324,12 +400,13 @@ window.JIN3D = function(canvas, D, T){
     var tall = H > W, vw = both && !tall ? W/2 : W, vh = both && tall ? H/2 : H; cam.aspect = vw/vh; cam.updateProjectionMatrix();
     // 写す範囲(mm): 縦の半分の長さと、真ん中の高さ。full=全身 / upper=上半身と上げた手の先 / chest=顔・肩・胸
     var tan = Math.tan(cam.fov*Math.PI/360), as1 = cam.aspect, chest = size === "chest", h1 = Math.max(1170, 700/as1), h2 = Math.max(700, 420/as1);
-    var to = chest ? [Math.max(300, 175/as1), 1370] : !gym ? [both ? Math.max(430, 300/as1) : Math.max(545, 350/as1), both ? 1225 : 1125] : size === "full" ? [h1, 1075] : [h2, 2230 - h2];
+    var to = ts ? [Math.max(1240, 960/as1), 1065] : chest ? [Math.max(300, 175/as1), 1370] : !gym ? [both ? Math.max(430, 300/as1) : Math.max(545, 350/as1), both ? 1225 : 1125] : size === "full" ? [h1, 1075] : [h2, 2230 - h2];
     if (!shot || !dt) shot = to.slice(); else { var es = 1 - Math.exp(-dt*4); shot[0] += (to[0] - shot[0])*es; shot[1] += (to[1] - shot[1])*es; }
     var hh = shot[0], cz = shot[1], fit = hh/tan/view.zoom, ce = Math.cos(view.el);
-    if (!chest) cz += (1125 - cz)*Math.min(1, Math.max(0, view.zoom - 1));       // 大きくしたら胸とお腹を真ん中に
+    if (!chest || ts) cz += (1125 - cz)*Math.min(1, Math.max(0, view.zoom - 1));       // 大きくしたら胸とお腹を真ん中に
     cam.position.set(Math.sin(view.az)*ce*fit, -110 - Math.cos(view.az)*ce*fit, cz + Math.sin(view.el)*fit); cam.lookAt(0, -110, cz);
-    var hr = (hh*.62)*(1 + .32*open)/Math.sqrt(view.zoom); halo.position.set(0, -110, 1190 + 20*open); halo.quaternion.copy(cam.quaternion); halo.scale.set(hr, hr, 1);
+    var hr = (hh*.62)*(1 + .32*open)/Math.sqrt(view.zoom); halo.position.set(0, -110, 1190 + 20*open); if (ts) halo.position.applyMatrix4(U.M.value[6]); halo.quaternion.copy(cam.quaternion); halo.scale.set(hr, hr, 1);
+    U.ln.value.set(2*Math.max(1.4, vh*.0024)/vw, 2*Math.max(1.4, vh*.0024)/vh);
     am.uniforms.px.value = vh*dpr/(2*tan)*1.15;
     if (!both) { gl.setScissorTest(false); gl.setViewport(0, 0, W, H); setKind(kindNow, open, ten); gl.render(scene, cam); return; }
     gl.setScissorTest(true);
