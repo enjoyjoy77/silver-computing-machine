@@ -63,7 +63,7 @@
 </style>
 </head>
 <body>
-<div id="rev">rev34</div>
+<div id="rev">rev35</div>
 <div id="jinLab"><span>胸の呼吸</span><span>お腹の呼吸</span></div>
 <canvas id="cv"></canvas>
 <canvas id="cv3" style="display:none"></canvas>
@@ -116,6 +116,8 @@
     <label class="row">速さ <input type="range" id="rate" min="4" max="10" step="0.5"><span class="val" id="rateV"></span></label>
   </div>
 
+  <label class="row" id="tsBox">動きの速さ <input type="range" id="tsSpeed" min="0.4" max="2" step="0.1"><span class="val" id="tsSpeedV"></span></label>
+
   <div id="trainBox">
     <p class="sub">箱呼吸:吸う→止める→吐く→止める を同じ長さで。慣れたら1辺を長くしていく。<br>
     ※水の中・運転中・立ちくらみしやすい時はしない。苦しくなったらすぐやめる</p>
@@ -147,7 +149,7 @@
     long: "吐くほうを少し長く。楽に感じる人が多い",
     sigh: "鼻で吸って、少し吸い足して、口から長く吐く"
   };
-  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"deep", jinDef:1, jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinLow:0, jinKind:"belly" };
+  var st = { flower:"light", mode:"relax", pat:"even", rate:7, side:4, mins:3, showTimer:false, showResult:true, blink:true, lr:false, lrSnd:true, lrSpeed:0.8, skLen:5, jinMove:"deep", jinDef:1, tsSpeed:1, jinView:"half", jinShow:"all", jinSize:"upper", jinSolid:0, jinLow:0, jinKind:"belly" };
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "null"); if (saved) { for (var k in st) if (k in saved) st[k] = saved[k]; if (!saved.jinDef) st.jinMove = "deep"; } }   // rev34 で最初の動きを深呼吸に変えた(1度だけ)
   catch (e) { console.warn("前回の設定を読めませんでした", e); }
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(st)); } catch(e) { console.warn("設定を保存できませんでした", e); } }
@@ -193,12 +195,13 @@
   var jin = null, jinState = 0, jinMsg = "";   // 0=まだ 1=読みこみ中 2=使える 3=だめ
   var JIN_FILE = ["jintai_data.js", "jintai_low.js"];   // なめらか / ローポリ
   // 深呼吸・ラジオ体操: 呼吸の段取りは使わず、jintai/taiso.js の振り付けで進む。深呼吸は13番めだけをくり返す
-  var tsHold = 0;
+  var tsHold = 0, tsLast = 0;
   function tsEx(){ return st.jinMove === "deep" ? 13 : 0; }
   function tsOn(){ return st.flower === "jintai" && st.mode !== "music" && (st.jinMove === "taiso" || st.jinMove === "deep") && st.jinKind !== "compare"; }
   function tsPose(now){
     var T = window.TAISO; if (!T) return false;
-    if (mode !== "pause" && !$("done").classList.contains("on")) tsHold = mode === "run" ? Math.min(now, endAt - 1) - t0 : now;
+    if (mode !== "pause" && !$("done").classList.contains("on")) tsHold = mode === "run" ? (Math.min(now, endAt - 1) - t0)*st.tsSpeed : tsHold + Math.max(0, now - tsLast)*st.tsSpeed;
+    tsLast = now;
     var p = T.at(tsEx(), tsHold/1000); lastWord = "";
     if (mode === "run" && !tsEx() && tsHold/1000 - T.start[p.i] < 4) lastWord = T.list[p.i].name;
     return p;
@@ -1744,7 +1747,7 @@
     t0 = performance.now(); endAt = t0 + Math.ceil(st.mins*60/cyc)*cyc*1000;   // 1回分の倍数に切り上げ(吐き終わりで止まる)
     if (tsOn()) {
       if (!window.TAISO) return;                  // まだ読みこみ中(画面に「よみこみ中…」が出ている)
-      var ex = tsEx() ? window.TAISO.list[tsEx() - 1] : null; endAt = t0 + (ex ? Math.ceil(st.mins*60/ex.loop)*ex.loop : window.TAISO.total)*1000;
+      var ex = tsEx() ? window.TAISO.list[tsEx() - 1] : null; endAt = t0 + (ex ? Math.ceil(st.mins*60*st.tsSpeed/ex.loop)*ex.loop : window.TAISO.total)*1000/st.tsSpeed;
     }
     mode = "run";
     $("panel").style.display = "none"; $("ctl").style.display = "flex"; $("pause").textContent = "⏸️"; $("pause").title = "一時停止(スペース)";
@@ -1798,6 +1801,7 @@
     document.querySelectorAll("#jinOrg button").forEach(function(b){ b.classList.toggle("sel", +b.dataset.o === st.jinSolid); });
     $("jinSw").style.display = (!mu && st.flower === "jintai") ? "" : "none";
     $("jinCredit").style.display = (!mu && st.flower === "jintai") ? "block" : "none";
+    $("tsBox").style.display = ts ? "" : "none"; $("tsSpeedV").textContent = st.tsSpeed.toFixed(1) + "倍";
     $("rateV").textContent = st.rate + "回/分";
     $("sideV").textContent = st.side + "秒";
     $("minsV").textContent = st.mins + "分";
@@ -1819,7 +1823,7 @@
   document.querySelectorAll("#tabs button").forEach(function(b){ b.onclick = function(){ st.mode = b.dataset.m; save(); refresh(); resize(); }; });
   document.querySelectorAll("#pats button").forEach(function(b){ b.onclick = function(){ st.pat = b.dataset.p; save(); refresh(); }; });
   function bind(id, parse){ var el = $(id); el.value = st[id]; el.oninput = function(){ st[id] = parse(el.value); save(); refresh(); }; }
-  bind("rate", parseFloat); bind("lrSpeed", parseFloat); bind("side", function(v){ return parseInt(v,10); }); bind("mins", function(v){ return parseInt(v,10); });
+  bind("rate", parseFloat); bind("tsSpeed", parseFloat); bind("lrSpeed", parseFloat); bind("side", function(v){ return parseInt(v,10); }); bind("mins", function(v){ return parseInt(v,10); });
   ["showTimer","showResult","blink","lr","lrSnd"].forEach(function(id){ var el = $(id); el.checked = !!st[id]; el.onchange = function(){ st[id] = el.checked; save(); lrRow(); }; });
   function lrRow(){ $("lrBox").style.display = (st.lr && st.mode !== "music") ? "block" : "none"; }
   document.querySelectorAll("#lens button").forEach(function(b){ b.onclick = function(){ st.skLen = +b.dataset.l; save(); refresh(); }; });

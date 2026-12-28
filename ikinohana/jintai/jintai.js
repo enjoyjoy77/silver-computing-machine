@@ -369,7 +369,7 @@ window.JIN3D = function(canvas, D, T){
     mouth += (wantMouth - mouth)*(1 - Math.exp(-dt*6));
     U.b.value = open;
     kindNow = kindNow === null || !dt ? want : kindNow + (want - kindNow)*(1 - Math.exp(-dt*3));
-    if (up && open > .985) up = false; else if (!up && open < .015) up = true;
+    var fo = ts ? Math.max(0, Math.min(1, (open - .05)/.95)) : open; if (up && fo > .985) up = false; else if (!up && fo < .015) up = true;
     var pose0 = gym ? raise(open, up) : still(open);
     pose0.g += 7*open*(both ? 0 : kindNow); if (ts) poseTaiso(ts); else { legsRest(); setPose(pose0); }          // 胸の呼吸は肩も上がる
     frame = dt ? frame + ((gym ? 1 : 0) - frame)*(1 - Math.exp(-dt*4)) : (gym ? 1 : 0);
@@ -384,7 +384,7 @@ window.JIN3D = function(canvas, D, T){
     U.gcol.value.copy(C); mats.skin.col.value.copy(SKIN).lerp(C, shown === "body" ? .08 + .30*open : .15 + .45*open);
     hm.uniforms.col.value.copy(C); hm.uniforms.a.value = .20 + .36*open;
     for (var i=0;i<N;i++){
-      var p = P[i]; flow(p, open, up); var u = flU, x = u*SEG, j = Math.floor(x), o = i*3;
+      var p = P[i]; flow(p, fo, up); var u = flU, x = u*SEG, j = Math.floor(x), o = i*3;
       if (j < 0 || j >= SEG) { aa[i] = 0; continue; }
       var f = x - j, A = lut[p.p][0], B = lut[p.p][1], m = mouth, far = Math.max(0, 1 - u/uN), deep = Math.max(0, (u - .72)/.28);
       var sp = p.r*(far > 0 ? 4 + (up ? 70 : 85)*Math.pow(far, 1.25) : 4 + 26*deep), th = p.th + spin*(far > 0 ? 1 : .6) + far*.5;        // 外ではまっすぐ流れ、奥では肺に広がる
