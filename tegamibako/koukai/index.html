@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>手紙箱</title>
+<style>
+  html,body{margin:0;height:100%;background:#5a4a40;color:#444;font-family:system-ui,"Hiragino Sans","Yu Gothic UI",sans-serif}
+  #gate[hidden]{display:none!important}
+  #gate{min-height:100%;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box}
+  form{width:min(380px,100%);background:#fff;border-radius:14px;padding:24px 22px;box-shadow:0 2px 12px #0002}
+  h1{font-size:20px;margin:0 0 16px}
+  input[type=password]{width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:10px;border:1px solid #bbb}
+  button{width:100%;margin-top:12px;font:inherit;font-size:17px;padding:12px;border:0;border-radius:999px;background:#7a5a43;color:#fff;cursor:pointer}
+  button:disabled{opacity:.5}
+  label{display:block;margin-top:12px;font-size:13px}
+  #err{margin-top:10px;min-height:1.4em;color:#c0392b;font-size:14px}
+</style>
+</head>
+<body>
+<div id="gate"><form id="f" autocomplete="on">
+  <h1>🔒 手紙箱</h1>
+  <input id="pw" type="password" name="password" placeholder="合言葉" autocomplete="current-password">
+  <button id="go" type="submit">ひらく</button>
+  <label><input id="rm" type="checkbox" checked>この端末では次から自動で開く</label>
+  <div id="err"></div>
+</form></div>
+<script>
+// 中身は AES-256-GCM で暗号化してある。合言葉が無いと復号できない。合言葉の覚え場所はボードゲームなどと共通
+(() => {
+const PAYLOAD = {"salt": "DzAAOCkaELAczEtuCojJww==", "iv": "CUrNxH4okbWKRa4C", "ct": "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"};
+const ITER = 600000, LS = "boardgames_pw", $ = id => document.getElementById(id), enc = new TextEncoder();
+const bin = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const inflate = b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();
+const open_ = (key, iv, ct, name) => crypto.subtle.decrypt({name:"AES-GCM", iv, additionalData:enc.encode(name)}, key, ct);
+
+async function unlock(pw){
+  const kb = await crypto.subtle.importKey("raw", enc.encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:bin(PAYLOAD.salt), iterations:ITER, hash:"SHA-256"}, kb, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+  const app = await open_(key, bin(PAYLOAD.iv), bin(PAYLOAD.ct), "index");
+  return {key, app:JSON.parse(new TextDecoder().decode(await inflate(app)))};
+}
+async function start({key, app}){      // ?t= があればその1通、無ければ手紙箱
+  const t = new URLSearchParams(location.search).get("t"); let html = app.html;
+  if (t && app.files[t]){
+    const r = await fetch("d/" + t + ".bin?v=" + app.files[t]); if (!r.ok) throw new Error("通信 " + r.status);
+    const c = new Uint8Array(await r.arrayBuffer());
+    html = new TextDecoder().decode(await inflate(await open_(key, c.subarray(0, 12), c.subarray(12), t)));
+  }
+  document.open(); document.write(html); document.close();
+}
+async function tryOpen(pw, auto){
+  if (!pw){ $("err").textContent = "合言葉を入れてください"; return; }
+  $("go").disabled = true; $("err").textContent = "";
+  let r;
+  try{ r = await unlock(pw); }
+  catch(e){
+    $("gate").hidden = false; $("go").disabled = false;
+    if (e && e.name === "OperationError"){ if (!auto){ $("err").textContent = "合言葉が違います"; $("pw").select(); } }
+    else $("err").textContent = "開けませんでした。(" + (e && e.message || e) + ")";
+    return;
+  }
+  try{ if (!auto){ if ($("rm").checked) localStorage.setItem(LS, pw); sessionStorage.setItem(LS, pw); } }catch(e){}
+  try{ await start(r); }
+  catch(e){ $("gate").hidden = false; $("go").disabled = false; $("err").textContent = "読み込めませんでした。ページを開き直してください"; }
+}
+$("f").onsubmit = e => { e.preventDefault(); tryOpen($("pw").value, false); };
+if (!window.crypto || !crypto.subtle || !window.DecompressionStream){ $("err").textContent = "このブラウザでは開けません。Safari か Chrome を新しくして試してください。"; return; }
+let pw = null; try{ pw = localStorage.getItem(LS) || sessionStorage.getItem(LS); }catch(e){}
+if (pw){ $("gate").hidden = true; tryOpen(pw, true); }
+})();
+</script>
+</body>
+</html>
