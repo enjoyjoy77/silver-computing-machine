@@ -65,7 +65,7 @@ window.TAISO = (function(){
   function joge(t){                                                       // 上下に伸ばす(左足を開く) → 反対の足で
     if (t >= 8) return mirror(joge(t - 8));
     var sh = [35,24,-42,146,20], up = [60,170,0,4,0], q = K(t, [[0,0],[.85,1],[6,1],[6.9,0]]);
-    var o = P({ fL:270*ease((q - .1)/.8), lL:190*q*(1 - q), wf:58*K(t, [[0,0],[.8,1],[2.05,1],[2.5,0],[4.05,0],[4.6,1],[6.05,1],[6.6,0]]), x:135*K(t, [[0,0],[.25,-.12],[1,1],[6,1],[6.3,1.12],[7.1,0]]), hl:K(t, [[2,0],[2.6,24],[4,24],[4.6,0]]), g:K(t, [[2,0],[2.6,16],[4,16],[4.6,0]]), b:K(t, [[0,.3],[.6,.5],[2.6,.9],[4,.9],[4.7,.5],[8,.3]]) });
+    var o = P({ fL:270*ease((q - .16)/.68), lL:50*ease(q/.2)*ease((1 - q)/.2), wf:58*K(t, [[0,0],[.8,1],[2.05,1],[2.5,0],[4.05,0],[4.6,1],[6.05,1],[6.6,0]]), x:135*K(t, [[0,0],[.25,-.12],[1,1],[6,1],[6.3,1.12],[7.1,0]]), hl:K(t, [[2,0],[2.6,24],[4,24],[4.6,0]]), g:K(t, [[2,0],[2.6,16],[4,16],[4.6,0]]), b:K(t, [[0,.3],[.6,.5],[2.6,.9],[4,.9],[4.7,.5],[8,.3]]) });
     return both(o, t, [key(0, N), key(.6, sh), key(2, sh), [2.3,32,95,-70,92,10], key(2.6, up), key(4, up), [4.3,32,95,-70,92,10], key(4.6, sh), key(6, sh), key(6.6, N), key(8, N)]);
   }
   function naname(t){                                                     // ななめ下へ2回曲げ、起こして胸を開く → 反対
@@ -112,7 +112,8 @@ window.TAISO = (function(){
   }
   // つなぎ: 足の幅が変わるときは、左足 → 右足の順に持ち上げて置きなおす
   function hohaba(a, b){ return Math.abs(a.fL - b.fL) > 40; }
-  function join(a, b, u, L, h){ var o = join0(a, b, u/L); return h ? ashioki(o, a, b, u/L) : o; }
+  // 幅が変わらないときは、足の動きは次の運動のまま使う(まぜると、床に着いた足がすべる)
+  function join(a, b, u, L, h){ var o = join0(a, b, u/L); if (h) return ashioki(o, a, b, u/L); ["fL","fR","lL","lR"].forEach(function(n){ o[n] = b[n]; }); return o; }
   function ashioki(o, a, b, k){
     var l = Math.max(0, Math.min(1, k/.55)), r = Math.max(0, Math.min(1, (k - .45)/.55)); o.fL = a.fL + (b.fL - a.fL)*ease((l - .18)/.64); o.fR = a.fR + (b.fR - a.fR)*ease((r - .18)/.64); o.lL = 45*Math.sin(Math.PI*l); o.lR = 45*Math.sin(Math.PI*r); o.x += -48*Math.sin(Math.PI*l) + 48*Math.sin(Math.PI*r); return o; }
   function join0(a, b, u){ if (a.aim || b.aim) { var k = ease(u), o = mix(strip(a), strip(b), k); o.aim = b.aim || a.aim; o.aimK = b.aim ? k : 1 - k; return o; } return mix(a, b, ease(u)); }
