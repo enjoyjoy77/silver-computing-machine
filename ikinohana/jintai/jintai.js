@@ -25,7 +25,7 @@ window.JIN3D = function(canvas, D, T){
     "  return p + b*k*d;",
     "}",
     // ---- 骨組み: ひじ→肩→肩甲骨→背骨11段(首をふくむ)の順に曲げる。aw = (肩甲骨, 肩, ひじ) の効き ----
-    "uniform mat4 M[11], Lg[8]; uniform vec4 qS[2], qE[2], qG[2]; uniform vec2 qP; uniform float fix; attribute vec3 aw;",   // Lg = 左(もも・すね・足・つま先)、右(同じ)。qP = 手のひらを内へ回す角度
+    "uniform mat4 M[11], Lg[8]; uniform vec4 qS[2], qE[2], qG[2]; uniform vec2 qP; uniform float wf, fix; attribute vec3 aw;",   // Lg = 左(もも・すね・足・つま先)、右(同じ)。qP = 手のひらを内へ回す角度
     "vec3 rot(vec4 a, float w, vec3 p){ float t = a.w*w, c = cos(t); return p*c + cross(a.xyz, p)*sin(t) + a.xyz*dot(a.xyz, p)*(1.0 - c); }",   // a = 軸と角度
     "mat4 leg(vec3 r, float hip, mat4 up){",                                       // 脚: 股・ひざ・足首・つま先の順になじませる
     "  int o = r.x < 0.0 ? 4 : 0; float k = 1.0 - smoothstep(330.0, 446.0, r.z), a = 1.0 - smoothstep(-20.0, 62.0, r.z), t = (1.0 - smoothstep(-201.0, -177.0, r.y))*step(r.z, 20.0);",
@@ -36,6 +36,7 @@ window.JIN3D = function(canvas, D, T){
     "  if (aw.z > 0.0 && aw.x > 0.0) {",
     "    float sp = r.x < 0.0 ? -1.0 : 1.0; vec4 T = vec4(normalize(vec3(42.0*sp, -49.0, -238.0)), sp*(r.x < 0.0 ? qP.y : qP.x)); float w = aw.z*(1.0 - smoothstep(815.0, 1035.0, r.z)); vec3 e = vec3(208.0*sp, -69.0, 1041.0);",
     "    p = e + rot(T, w, p - e); n = rot(T, w, n);",
+    "    float hw = aw.z*(1.0 - smoothstep(790.0, 835.0, r.z)); vec3 wr = e + vec3(41.0*sp, -48.0, -232.0); vec4 H = vec4(1.0, 0.0, 0.0, -wf); p = wr + rot(H, hw, p - wr); n = rot(H, hw, n);",     // 手首を手のひら側へ曲げる
     "  }",
     "  if (aw.x > 0.0) {",
     "    float sd = r.x < 0.0 ? -1.0 : 1.0; vec4 S = r.x < 0.0 ? qS[1] : qS[0], E = r.x < 0.0 ? qE[1] : qE[0], G = r.x < 0.0 ? qG[1] : qG[0];",
@@ -60,7 +61,7 @@ window.JIN3D = function(canvas, D, T){
     "float t = vP.z > car.z ? 0.0 : length(vP - vec3(0.0, car.yz))/185.0, gl = gk*smoothstep(-0.05, 0.45, b*1.5 - t)*(1.0 - low*0.85*(1.0 - smoothstep(1160.0, 1260.0, vP.z)));" +
     "gl_FragColor = vec4(col*l + 0.12*s + col*rim*pow(e,2.5) + gcol*gl*(0.30 + 0.55*e), min(1.0, mix(al.x, al.y, pow(e, 2.0)) + 0.16*gl)*k); }";
 
-  var U = { b:{ value:0 }, M:{ value:[] }, Lg:{ value:[] }, qP:{ value:new T.Vector2() }, ln:{ value:new T.Vector2() }, lcol:{ value:new T.Color() }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 }, fl:{ value:0 } };
+  var U = { b:{ value:0 }, M:{ value:[] }, Lg:{ value:[] }, qP:{ value:new T.Vector2() }, wf:{ value:0 }, ln:{ value:new T.Vector2() }, lcol:{ value:new T.Color() }, qS:{ value:[] }, qE:{ value:[] }, qG:{ value:[] }, cut:{ value:0 }, gcol:{ value:new T.Color() }, car:{ value:new T.Vector3(0,-70,1265) }, br:{ value:new T.Vector3(1,1,1) }, low:{ value:0 }, ga:{ value:0 }, fl:{ value:0 } };
   for (var mi=0;mi<11;mi++) U.M.value.push(new T.Matrix4());
   for (mi=0;mi<8;mi++) U.Lg.value.push(new T.Matrix4());
   ["qS","qE","qG"].forEach(function(n){ U[n].value = [new T.Vector4(1,0,0,0), new T.Vector4(1,0,0,0)]; });
@@ -134,7 +135,7 @@ window.JIN3D = function(canvas, D, T){
     var clear = look[1][0] < 1;
     function mat(depthOnly){
       return new T.ShaderMaterial({ vertexShader:VS, fragmentShader:FS, transparent:clear, colorWrite:!depthOnly, side: clear ? T.FrontSide : T.DoubleSide,
-        uniforms:{ fl:U.fl, b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
+        uniforms:{ fl:U.fl, b:U.b, k:{ value:look[2] }, br:U.br, low:U.low, gcol:U.gcol, car:U.car, gk:{ value: look[5] || 0 }, col:{ value:new T.Color().fromArray(look[0]) }, al:{ value:new T.Vector2().fromArray(look[1]) }, rim:{ value: clear ? .6 : .25 }, cut: name === "skin" ? U.cut : { value:0 }, M:U.M, Lg:U.Lg, qP:U.qP, wf:U.wf, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value: look[4] === undefined ? -1 : look[4] } } });
     }
     [clear, false].forEach(function(pre, i){                    // すける物は、先に奥行きだけ描いて、いちばん手前の面だけを見せる
       if (i === 0 && !pre) return;
@@ -148,7 +149,7 @@ window.JIN3D = function(canvas, D, T){
     {                                                               // 奥行きは書かない(書くと本物の体の輪郭や肋骨が消える)
       var m = new T.Mesh(geo, new T.ShaderMaterial({ vertexShader:VS, transparent:true, depthTest:false, depthWrite:false,
         fragmentShader:"uniform float cut, ga; varying vec3 vN, vV, vP; varying float vA; void main(){ float e = 1.0 - abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(1.0, 0.95, 0.82, ga*smoothstep(0.74, 0.97, e)*(1.0 - vA)*smoothstep(870.0, 930.0, vP.z)*(1.0 - smoothstep(1330.0, 1400.0, vP.z))); }",
-        uniforms:{ b:{ value:0 }, k:{ value:0 }, br:U.br, cut:U.cut, ga:U.ga, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-1 } } }));
+        uniforms:{ b:{ value:0 }, k:{ value:0 }, br:U.br, cut:U.cut, ga:U.ga, M:U.M, Lg:U.Lg, qP:U.qP, wf:U.wf, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-1 } } }));
       m.frustumCulled = false; m.renderOrder = 8; scene.add(m); parts.ghost = [m];
     }
   }
@@ -157,7 +158,7 @@ window.JIN3D = function(canvas, D, T){
     parts.line = []; for (var i=-2;i<8;i++) {
       var m = new T.Mesh(i < -1 ? skull : geo, new T.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, side:T.DoubleSide, colorWrite:i >= 0, stencilWrite:true, stencilRef:1, stencilFunc:i < 0 ? T.AlwaysStencilFunc : T.NotEqualStencilFunc, stencilZPass:i < 0 ? T.ReplaceStencilOp : T.KeepStencilOp,
         vertexShader:VS.replace("void main(){", "uniform vec2 ln, dr; void main(){").replace(/}\s*$/, " gl_Position.xy += ln*dr*gl_Position.w; }"), fragmentShader:"uniform vec3 lcol; void main(){ gl_FragColor = vec4(lcol, 1.0); }",
-        uniforms:{ b:U.b, k:{ value:1 }, br:U.br, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:i < -1 ? 10 : -1 }, ln:U.ln, lcol:U.lcol, dr:{ value:new T.Vector2(i < 0 ? 0 : Math.cos(i*Math.PI/4), i < 0 ? 0 : Math.sin(i*Math.PI/4)) } } }));
+        uniforms:{ b:U.b, k:{ value:1 }, br:U.br, M:U.M, Lg:U.Lg, qP:U.qP, wf:U.wf, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:i < -1 ? 10 : -1 }, ln:U.ln, lcol:U.lcol, dr:{ value:new T.Vector2(i < 0 ? 0 : Math.cos(i*Math.PI/4), i < 0 ? 0 : Math.sin(i*Math.PI/4)) } } }));
       m.frustumCulled = false; m.renderOrder = i < 0 ? 6 : 7; scene.add(m); parts.line.push(m);
     }
   }
@@ -234,7 +235,7 @@ window.JIN3D = function(canvas, D, T){
   var ap = new Float32Array(N*3), aa = new Float32Array(N), as = new Float32Array(N), ah = new Float32Array(N*3), ag = new T.BufferGeometry();
   ag.setAttribute("position", new T.BufferAttribute(ap, 3)); ag.setAttribute("a", new T.BufferAttribute(aa, 1)); ag.setAttribute("sz", new T.BufferAttribute(as, 1)); ag.setAttribute("aw", new T.BufferAttribute(ah, 3));
   var am = new T.ShaderMaterial({ transparent:true, depthTest:false, depthWrite:false, blending:T.CustomBlending, blendSrc:T.SrcAlphaFactor, blendDst:T.OneFactor, blendSrcAlpha:T.OneFactor, blendDstAlpha:T.OneFactor,
-    uniforms:{ b:U.b, M:U.M, Lg:U.Lg, qP:U.qP, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-2 }, k:{ value:1 }, br:U.br, col:{ value:new T.Color() }, px:{ value:1 } },
+    uniforms:{ b:U.b, M:U.M, Lg:U.Lg, qP:U.qP, wf:U.wf, qS:U.qS, qE:U.qE, qG:U.qG, fix:{ value:-2 }, k:{ value:1 }, br:U.br, col:{ value:new T.Color() }, px:{ value:1 } },
     vertexShader:FIELD + "\nattribute float a, sz; uniform float px; varying float vA, vS; void main(){ vec3 p = field(position), n = vec3(0.0); pose(vec3(0.0, position.yz), p, n); vec4 m = modelViewMatrix*vec4(p,1.0); vA = a; vS = sz; gl_Position = projectionMatrix*m; gl_PointSize = px*sz/-m.z; }",
     fragmentShader:"uniform vec3 col; varying float vA, vS; void main(){ float d = length(gl_PointCoord - .5)*2.0; float g = pow(max(0.0, 1.0 - d), 1.7); gl_FragColor = vec4(mix(col, vec3(1.0), vS > 14.0 ? 0.0 : g*.18), g*vA); }" });
   var air = new T.Points(ag, am); air.frustumCulled = false; air.renderOrder = 9; scene.add(air);
@@ -280,7 +281,7 @@ window.JIN3D = function(canvas, D, T){
     var W = new T.Matrix4(), i, s, a = {}, H0 = new T.Vector3(0, HIP[1], HIP[2]);
     // 足: 床の上の場所(かかとを上げると、指のつけ根を軸に足首が上がる)
     var ft = [1,-1].map(function(s){
-      var out = s > 0 ? p.fL : p.fR, d = new T.Vector3(.42*s, -.91, 0), ax = new T.Vector3().crossVectors(d, Z).normalize(), at = new T.Vector3(out*s, 0, p.hop), ball = V3(BALL, s), q = new T.Quaternion().setFromAxisAngle(ax, -p.hl*R);
+      var out = s > 0 ? p.fL : p.fR, d = new T.Vector3(.42*s, -.91, 0), ax = new T.Vector3().crossVectors(d, Z).normalize(), at = new T.Vector3(out*s, 0, p.hop + ((s > 0 ? p.lL : p.lR) || 0)), ball = V3(BALL, s), q = new T.Quaternion().setFromAxisAngle(ax, -p.hl*R);
       var F = new T.Matrix4().makeRotationFromQuaternion(q), b = ball.clone().add(at); F.setPosition(b.clone().sub(ball.clone().applyQuaternion(q)));
       var fly = Math.min(1, p.hop/25), TO = new T.Matrix4().makeRotationFromQuaternion(new T.Quaternion().slerp(q, fly)); TO.setPosition(b.clone().sub(ball.clone().applyQuaternion(new T.Quaternion().slerp(q, fly))));
       return { F:F, TO:TO, A:V3(ANK, s).applyMatrix4(F), d:d.applyAxisAngle(Z, p.ko*s*R) };
@@ -303,7 +304,7 @@ window.JIN3D = function(canvas, D, T){
       a["g"+n] = p.g + 9*sst(80, 170, b); a[n] = Q(Y, a["g"+n]).multiply(armQ(h, b, p[n+"t"]));      // 腕の角度は胸から見た向き。肩が上がる分は差し引く
     });
     axis(U.qS.value[0], a.L); axis(U.qS.value[1], new T.Quaternion(a.R.x, -a.R.y, -a.R.z, a.R.w));
-    U.qE.value[0].set(1,0,0,-p.Le*R); U.qE.value[1].set(1,0,0,-p.Re*R); U.qG.value[0].set(0,1,0,-a.gL*R); U.qG.value[1].set(0,1,0,a.gR*R); U.qP.value.set(p.Lp*R, p.Rp*R);
+    U.qE.value[0].set(1,0,0,-p.Le*R); U.qE.value[1].set(1,0,0,-p.Re*R); U.qG.value[0].set(0,1,0,-a.gL*R); U.qG.value[1].set(0,1,0,a.gR*R); U.qP.value.set(p.Lp*R, p.Rp*R); U.wf.value = (p.wf || 0)*R;
     // 脚: 股と足首の間に、ひざを置く
     [1,-1].forEach(function(s, i){
       var h = V3(HIP, s).applyMatrix4(W), A = ft[i].A, u = A.clone().sub(h), D = Math.min(u.length(), (L1 + L2)*.9995), x = (L1*L1 - L2*L2 + D*D)/(2*D), y = Math.sqrt(Math.max(0, L1*L1 - x*x)); u.normalize();
@@ -314,7 +315,7 @@ window.JIN3D = function(canvas, D, T){
       U.Lg.value[o+2].copy(ft[i].F); U.Lg.value[o+3].copy(ft[i].TO);
     });
   }
-  function legsRest(){ U.M.value[0].identity(); U.Lg.value.forEach(function(m){ m.identity(); }); U.qP.value.set(0, 0); }
+  function legsRest(){ U.M.value[0].identity(); U.Lg.value.forEach(function(m){ m.identity(); }); U.qP.value.set(0, 0); U.wf.value = 0; }
   // 表示の切りかえ: all=ぜんぶ / both=骨とからだ / bone=骨だけ / body=からだだけ / line=輪郭だけ
   var BONE = /^(spine|pelvis|leg|humerus|forearm|girdle|rib|jaw|skull)$/, ORGAN = /^(kidney|heart|bladder|stomach|liver|gut|diaphragm)$/, shown = "", clearNow = null;
   function setShow(w, clear){

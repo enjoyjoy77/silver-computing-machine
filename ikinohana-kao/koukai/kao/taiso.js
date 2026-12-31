@@ -2,10 +2,11 @@
    姿勢は数字だけの表。角度は度、長さは mm。左右は人体の左右。
    腕(L..=左 R..=右): h=前へ回す(0=真横 90=前) a=上げる(0=下 90=水平 180=上) t=上腕のねじれ e=ひじ p=手のひらを内へ
    体: pit/sid/yaw=骨盤(前へ/左へ/左向き) sf/ss/st=背骨 nf/ns/nt=首 g=肩の上がり
-   脚: fL/fR=足を外へ開く kn=ひざを曲げて沈む ko=ひざを外へ hl=かかとを上げる hop=跳ぶ高さ / b=息(0=吐ききり 1=吸いきり) */
+   脚: fL/fR=足を外へ開く lL/lR=足を持ち上げる kn=ひざを曲げて沈む ko=ひざを外へ hl=かかとを上げる hop=跳ぶ高さ
+   wf=手首を手のひら側へ曲げる / b=息(0=吐ききり 1=吸いきり) */
 window.TAISO = (function(){
   "use strict";
-  var BASE = { Lh:30,La:3,Lt:0,Le:8,Lp:60, Rh:30,Ra:3,Rt:0,Re:8,Rp:60, g:0, pit:0,sid:0,yaw:0, sf:0,ss:0,st:0, nf:0,ns:0,nt:0, x:0,y:0, fL:0,fR:0, kn:0,ko:0, hl:0,hop:0, b:.3 };
+  var BASE = { Lh:30,La:3,Lt:0,Le:8,Lp:60, Rh:30,Ra:3,Rt:0,Re:8,Rp:60, g:0, pit:0,sid:0,yaw:0, sf:0,ss:0,st:0, nf:0,ns:0,nt:0, x:0,y:0, fL:0,fR:0, lL:0,lR:0, wf:0, kn:0,ko:0, hl:0,hop:0, b:.3 };
   var OPEN = 210;                                                         // 脚を開いたときの、片足の幅
   // k = [[拍, 値], ...] をなめらかにつなぐ(行きすぎない3次の線)
   function K(t, k){
@@ -19,7 +20,7 @@ window.TAISO = (function(){
   function P(o){ var q = {}, k; for (k in BASE) q[k] = BASE[k]; for (k in o) q[k] = o[k]; return q; }
   function arm(o, s, t, k){ ["h","a","t","e","p"].forEach(function(n, j){ o[s + n] = K(t, k.map(function(r){ return [r[0], r[j+1]]; })); }); return o; }    // k = [[拍,h,a,t,e,p], ...]
   function both(o, t, k){ arm(o, "L", t, k); arm(o, "R", t, k); return o; }
-  function mirror(q){ var o = {}, k; for (k in q) o[k] = q[k]; ["h","a","t","e","p"].forEach(function(n){ o["L"+n] = q["R"+n]; o["R"+n] = q["L"+n]; }); o.fL = q.fR; o.fR = q.fL; ["sid","yaw","ss","st","ns","nt","x"].forEach(function(n){ o[n] = -q[n]; }); return o; }
+  function mirror(q){ var o = {}, k; for (k in q) o[k] = q[k]; ["h","a","t","e","p"].forEach(function(n){ o["L"+n] = q["R"+n]; o["R"+n] = q["L"+n]; }); o.fL = q.fR; o.fR = q.fL; o.lL = q.lR; o.lR = q.lL; ["sid","yaw","ss","st","ns","nt","x"].forEach(function(n){ o[n] = -q[n]; }); return o; }
   function mix(a, b, u){ var o = {}; for (var k in a) o[k] = a[k] + (b[k] - a[k])*u; return o; }
   function ease(u){ u = Math.max(0, Math.min(1, u)); return u*u*(3 - 2*u); }
   // 胸の前で交差(右腕を少し下にして、ぶつからないように)
@@ -51,7 +52,7 @@ window.TAISO = (function(){
   }
   function zengo(t){                                                      // 前へ3回 → 起こす → 腰に手をあてて反らす
     var f = K(t, [[0,0],[1.4,1],[2.2,.72],[3,1],[3.8,.72],[4.6,1.03],[7.4,0]]), r = K(t, [[8.2,0],[11.4,1],[13,1],[15.2,0]]), w = K(t, [[7.2,0],[8.8,1],[14.2,1],[16,0]]);
-    var o = P({ fL:OPEN, fR:OPEN, pit:64*f - 9*r, sf:62*f - 30*r, nf:22*f - 16*r, y:95*f - 45*r, b:K(t, [[0,.6],[1.4,.1],[4.6,.05],[7.4,.7],[8.5,.5],[11.6,.95],[13,.9],[16,.5]]) });
+    var o = P({ fL:OPEN, fR:OPEN, pit:76*f - 9*r, sf:62*f - 30*r, nf:22*f - 16*r, y:105*f - 45*r, b:K(t, [[0,.6],[1.4,.1],[4.6,.05],[7.4,.7],[8.5,.5],[11.6,.95],[13,.9],[16,.5]]) });
     var a = [30 + 60*f, 3 + 112*f, 0, 8, 60 - 30*f], c = [-19, 57, 130, 101, 0];
     ["h","a","t","e","p"].forEach(function(n, j){ o["L"+n] = o["R"+n] = a[j] + (c[j] - a[j])*w; }); return o;
   }
@@ -63,9 +64,9 @@ window.TAISO = (function(){
   }
   function joge(t){                                                       // 上下に伸ばす(左足を開く) → 反対の足で
     if (t >= 8) return mirror(joge(t - 8));
-    var sh = [-6,8,25,154,0], up = [55,165,0,5,0], q = K(t, [[0,0],[.6,1],[6,1],[6.6,0]]);
-    var o = P({ fL:270*q, x:135*q, hl:K(t, [[2,0],[2.6,24],[4,24],[4.6,0]]), g:K(t, [[2,0],[2.6,16],[4,16],[4.6,0]]), b:K(t, [[0,.3],[.6,.5],[2.6,.9],[4,.9],[4.7,.5],[8,.3]]) });
-    return both(o, t, [key(0, N), key(.6, sh), key(2, sh), [2.3,60,95,0,85,0], key(2.6, up), key(4, up), [4.3,60,95,0,85,0], key(4.6, sh), key(6, sh), key(6.6, N), key(8, N)]);
+    var sh = [35,24,-42,146,20], up = [60,170,0,4,0], q = K(t, [[0,0],[.85,1],[6,1],[6.9,0]]);
+    var o = P({ fL:270*ease((q - .1)/.8), lL:190*q*(1 - q), wf:58*K(t, [[0,0],[.8,1],[2.05,1],[2.5,0],[4.05,0],[4.6,1],[6.05,1],[6.6,0]]), x:135*K(t, [[0,0],[.25,-.12],[1,1],[6,1],[6.3,1.12],[7.1,0]]), hl:K(t, [[2,0],[2.6,24],[4,24],[4.6,0]]), g:K(t, [[2,0],[2.6,16],[4,16],[4.6,0]]), b:K(t, [[0,.3],[.6,.5],[2.6,.9],[4,.9],[4.7,.5],[8,.3]]) });
+    return both(o, t, [key(0, N), key(.6, sh), key(2, sh), [2.3,32,95,-70,92,10], key(2.6, up), key(4, up), [4.3,32,95,-70,92,10], key(4.6, sh), key(6, sh), key(6.6, N), key(8, N)]);
   }
   function naname(t){                                                     // ななめ下へ2回曲げ、起こして胸を開く → 反対
     if (t >= 8) return mirror(naname(t - 8));
@@ -80,7 +81,7 @@ window.TAISO = (function(){
     o.aim = [-1.0*c, -.55 - .35*f + .25*r, -1.05*f2 + 1.25*r + .12]; o.Le = o.Re = 8; o.Lp = o.Rp = 40; return o;
   }
   function tobu(t){                                                       // 軽く4回 → 開いて閉じて2回
-    var i = Math.floor(t), u = t - i, big = i >= 4, v = (u - .2)/.6, air = v > 0 && v < 1 ? 4*v*(1 - v) : 0, to = big && i % 2 === 0 ? 1 : 0, from = big && i % 2 === 1 ? 1 : 0, q = from + (to - from)*ease((u - .15)/.6);
+    var i = Math.floor(t), u = t - i, big = i >= 4, v = (u - .2)/.6, air = v > 0 && v < 1 ? 4*v*(1 - v) : 0, to = big && i % 2 === 0 ? 1 : 0, from = big && i % 2 === 1 ? 1 : 0, q = from + (to - from)*ease((u - .25)/.5);
     var o = P({ hop:(big ? 120 : 65)*air, kn:v > 0 && v < 1 ? 0 : 60*Math.cos(Math.PI*(u < .5 ? u : 1 - u)/.4), ko:12, hl:34*Math.min(1, 2.5*air) + 5, fL:225*q, fR:225*q, b:.4 + .2*air });
     o.Lh = o.Rh = 30 - 30*q; o.La = o.Ra = 7 + 5*air + 78*q; o.Lp = o.Rp = 60 - 40*q; return o;
   }
@@ -90,15 +91,31 @@ window.TAISO = (function(){
     ["体を斜め下に曲げ胸を反らす運動", naname, 16, 2, S], ["体を回す運動", kaisu, 32, 1, S], ["両脚で跳ぶ運動", tobu, 8, 2, .5], ["腕を振って脚を曲げ伸ばす運動", ashi, 4, 8, .52], ["深呼吸", nobi(150, 50), 8, 4, .8]
   ].map(function(a){ return { name:a[0], f:a[1], beats:a[2], rep:a[3], spb:a[4], loop:a[2]*a[4], len:a[2]*a[3]*a[4] }; });
   var T0 = [], total = 0; LIST.forEach(function(e){ T0.push(total); total += e.len; });
-  function pose(i, sec){ var e = LIST[i]; return e.f((sec/e.spb) % e.beats); }
+  // 力の抜けた動き: 首は少しおくれてついてくる。腕を速く振っているあいだは、ひじが少しゆるむ
+  function wave(e, b){ return e.f(((b % e.beats) + e.beats) % e.beats); }
+  function dir(p, s){ var a = p[s+"a"]*Math.PI/180, h = p[s+"h"]*Math.PI/180; return [Math.sin(a)*Math.cos(h), Math.sin(a)*Math.sin(h), Math.cos(a)]; }
+  function pose(i, sec){
+    var e = LIST[i], b = sec/e.spb, p = wave(e, b), q = wave(e, b - .11/e.spb), r = wave(e, b - .05/e.spb), z = wave(e, b + .05/e.spb), jump = i === 10;
+    if (!jump) ["nf","ns","nt"].forEach(function(n){ p[n] = p[n]*.35 + q[n]*.65; });
+    if (i !== 7) ["L","R"].forEach(function(s){ var u = dir(r, s), v = dir(z, s), w = Math.acos(Math.max(-1, Math.min(1, u[0]*v[0] + u[1]*v[1] + u[2]*v[2])))/.1; p[s+"e"] += 14*(1 - Math.exp(-w/6)); });
+    return p;
+  }
   // ex=0: 1から13まで通し(終わったら初めへ) / ex=1〜13: その運動だけをくり返す。つなぎ目は .6秒かけて前の姿勢から移る
   function at(ex, sec){
     if (sec < 0) sec = 0;
-    if (ex) { var q = pose(ex - 1, sec); if (sec < .6) q = join(P({}), q, sec); q.i = ex - 1; return q; }
+    if (ex) { var q = pose(ex - 1, sec); var h0 = hohaba(P({}), LIST[ex-1].f(0)), L0 = h0 ? 1 : .6; if (sec < L0) q = join(P({}), q, sec, L0, h0); q.i = ex - 1; return q; }
     var s = sec % total, i = 12; while (i && s < T0[i]) i--;
-    var u = s - T0[i], p = pose(i, u); if (u < .6) p = join(i ? LIST[i-1].f(LIST[i-1].beats - 1e-4) : P({}), p, u); p.i = i; return p;
+    var u = s - T0[i], p = pose(i, u); var pa = i ? LIST[i-1].f(LIST[i-1].beats - 1e-4) : P({}), h = hohaba(pa, LIST[i].f(0)) && i !== 7 && i !== 10, L1 = h ? 1 : .6;
+    if (i === 7) pa.fL = pa.fR = 0;                                        // ねじる運動の終わりで、足をとじてある
+    if (u < L1) { p = join(pa, p, u, L1, h); if (i === 10) p.fL = p.fR = OPEN*(1 - ease((u/.5 - .2)/.6)); }      // 跳ぶ運動へは、最初のひと跳びで足をとじる
+    if (i === 6 && LIST[6].len - u < 1) { var w = LIST[6].len - u; p = ashioki(p, p, P({}), 1 - w); } p.i = i; return p;
   }
-  function join(a, b, u){ if (a.aim || b.aim) { var k = ease(u/.6), o = mix(strip(a), strip(b), k); o.aim = b.aim || a.aim; o.aimK = b.aim ? k : 1 - k; return o; } return mix(a, b, ease(u/.6)); }
+  // つなぎ: 足の幅が変わるときは、左足 → 右足の順に持ち上げて置きなおす
+  function hohaba(a, b){ return Math.abs(a.fL - b.fL) > 40; }
+  function join(a, b, u, L, h){ var o = join0(a, b, u/L); return h ? ashioki(o, a, b, u/L) : o; }
+  function ashioki(o, a, b, k){
+    var l = Math.max(0, Math.min(1, k/.55)), r = Math.max(0, Math.min(1, (k - .45)/.55)); o.fL = a.fL + (b.fL - a.fL)*ease((l - .18)/.64); o.fR = a.fR + (b.fR - a.fR)*ease((r - .18)/.64); o.lL = 45*Math.sin(Math.PI*l); o.lR = 45*Math.sin(Math.PI*r); o.x += -48*Math.sin(Math.PI*l) + 48*Math.sin(Math.PI*r); return o; }
+  function join0(a, b, u){ if (a.aim || b.aim) { var k = ease(u), o = mix(strip(a), strip(b), k); o.aim = b.aim || a.aim; o.aimK = b.aim ? k : 1 - k; return o; } return mix(a, b, ease(u)); }
   function strip(a){ var o = {}; for (var k in BASE) o[k] = a[k]; return o; }
   return { list:LIST, total:total, at:at, start:T0 };
 })();
